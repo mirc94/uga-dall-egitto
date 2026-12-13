@@ -545,49 +545,100 @@ for (const [x, z, w, d] of [[-20, -14, 6, 5], [-4, 16, 6, 5], [10, -16, 7, 5], [
   bx(1.6, .35, .5, MAT.wood, 4.5, .18, -7.2);
   col(x0 - .2, x1 + .2, z0 - .2, z1 + .2);
 }
-// la casa della famiglia (enigmi 7 e 8)
-const HOUSE = { x0: 14, x1: 22, z0: -3, z1: 3, dx0: 17.3, dx1: 18.7 };
+// la casa della famiglia (enigmi 7 e 8): modello Blender con luce precalcolata (blender/casa_israelita.py)
+const HOUSE = { x0: 14, x1: 22, z0: -3.2, z1: 3.2, dx0: 17.5, dx1: 18.5 };
 const doorPivot = new THREE.Group();
 const bloodMarks = [];
 let houseLamp, lampFlame;
+const LM = { night: { value: 0 }, gain: { value: 1 }, max: { value: new THREE.Vector2(1.3641 * .9, .5381 * 1.6) } };
 {
-  const { x0, x1, z0, z1, dx0, dx1 } = HOUSE, hh = 3.2, t = .32, cx = (x0 + x1) / 2;
-  bx(x1 - x0, hh, t, MAT.brick, cx, hh / 2, z0 + t / 2);
-  bx(t, hh, z1 - z0, MAT.brick, x0 + t / 2, hh / 2, 0); bx(t, hh, z1 - z0, MAT.brick, x1 - t / 2, hh / 2, 0);
-  bx(dx0 - x0, hh, t, MAT.brick, (x0 + dx0) / 2, hh / 2, z1 - t / 2); bx(x1 - dx1, hh, t, MAT.brick, (dx1 + x1) / 2, hh / 2, z1 - t / 2);
-  bx(dx1 - dx0, hh - 2.45, t, MAT.brick, cx, 2.45 + (hh - 2.45) / 2, z1 - t / 2);
-  bx(x1 - x0 + .25, .28, z1 - z0 + .25, MAT.plaster, cx, hh + .14, 0);
-  for (let i = 0; i < 11; i++) cyl(.08, .08, z1 - z0 + .6, MAT.wood, x0 + .4 + i * .72, hh - .12, 0, 7).rotation.x = Math.PI / 2;
-  for (const s of [1, -1]) bx(x1 - x0 + .25, .35, .2, MAT.brick, cx, hh + .45, s * (z1 + .02));
-  // stipiti e architrave (Esodo 12:7, 22)
-  bx(.2, 2.45, .4, MAT.wood, dx0 - .04, 1.22, z1 - t / 2); bx(.2, 2.45, .4, MAT.wood, dx1 + .04, 1.22, z1 - t / 2); bx(1.9, .24, .42, MAT.wood, cx, 2.48, z1 - t / 2);
-  for (const [x, y, w, h2] of [[dx0 - .04, 1.55, .21, .55], [dx1 + .04, 1.35, .21, .5], [cx, 2.49, .75, .25], [dx0 - .04, .95, .21, .3], [dx1 + .04, 1.95, .21, .3], [cx + .55, 2.49, .3, .25], [cx - .5, 2.49, .2, .25]]) { const m = bx(w, h2, .44, MAT.blood, x, y, z1 - t / 2, { cast: false }); m.visible = false; bloodMarks.push(m); }
-  doorPivot.position.set(dx0 + .02, 0, z1 - t / 2); scene.add(doorPivot);
-  bx(dx1 - dx0 - .05, 2.3, .09, MAT.wood, (dx1 - dx0) / 2, 1.17, 0, { parent: doorPivot });
-  for (const y of [.5, 1.9]) bx(dx1 - dx0 - .1, .14, .05, MAT.wood, (dx1 - dx0) / 2, y, -.07, { parent: doorPivot });
-  // interno: pavimento di terra battuta, tavola bassa, stuoie
-  const fl = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0 - .6, z1 - z0 - .6), MAT.floor); fl.rotation.x = -Math.PI / 2; fl.position.set(cx, .03, 0); fl.receiveShadow = true; scene.add(fl);
-  bx(1.9, .42, 1, MAT.wood, cx, .21, -1.6);
-  for (const sx of [-1.6, 1.6]) bx(1.2, .04, .8, MAT.straw, cx + sx, .03, -1.6);
-  // la cena: agnello arrostito intero, pane senza lievito, erbe amare (Esodo 12:8, 9)
-  const plat = cyl(.42, .36, .05, MAT.clay, cx - .1, .45, -1.6, 22);
+  const { x0, x1, z0, z1, dx0, dx1 } = HOUSE, cx = 18;
+  const HROOT = new THREE.Group(); HROOT.position.set(cx, 0, 0); scene.add(HROOT);
+  doorPivot.position.set(cx - .55, 0, 2.945); scene.add(doorPivot);
+  const lmTex = n => { const t = T(`models/env/casa_israelita_${n}.webp`); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.channel = 1; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 1; return t; };
+  const lmDay = lmTex('giorno'), lmNight = lmTex('notte');
+  // la luce del cielo e i rimbalzi vengono dalla mappa precalcolata; sole, luna e lucerna restano dinamici
+  const withLightmap = (m, extra) => {
+    m = m.clone(); m.lightMap = lmDay; m.lightMapIntensity = 1;
+    m.onBeforeCompile = sh => {
+      sh.uniforms.lmNight = { value: lmNight }; sh.uniforms.uLmNight = LM.night; sh.uniforms.uLmGain = LM.gain; sh.uniforms.uLmMax = LM.max;
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D lmNight; uniform float uLmNight, uLmGain; uniform vec2 uLmMax;')
+        .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        #if defined( RE_IndirectDiffuse ) && defined( USE_LIGHTMAP )
+          vec3 lmA = texture2D( lightMap, vLightMapUv ).rgb, lmB = texture2D( lmNight, vLightMapUv ).rgb;
+          irradiance = mix( lmA * lmA * uLmMax.x, lmB * lmB * uLmMax.y, uLmNight ) * uLmGain * PI;
+          iblIrradiance = vec3( 0.0 );
+        #endif`);
+      if (extra) extra(sh);
+    };
+    m.customProgramCacheKey = () => 'casaLM' + (extra ? 'x' : '');
+    return m;
+  };
+  // mattoni crudi con intonaco di fango che cade a chiazze (maschera nel colore dei vertici, come in Blender)
+  const plaster = T('tex/plaster_albedo.jpg', { srgb: true });
+  const brickMat = withLightmap(MAT.brick, sh => {
+    sh.uniforms.plasterMap = { value: plaster };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 color; varying float vPlaster;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvPlaster = color.r;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D plasterMap; varying float vPlaster; float plasterK;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float bLum = dot( diffuseColor.rgb, vec3( .2126, .7152, .0722 ) );
+        plasterK = smoothstep( .46, .52, vPlaster + ( bLum - .18 ) * 1.2 );
+        vec3 pl = texture2D( plasterMap, vMapUv * ( 1.6 / 3.0 ) ).rgb * vec3( 1.2, .98, .68 );
+        diffuseColor.rgb = mix( diffuseColor.rgb, pl, plasterK );`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = normalize( mix( normal, nonPerturbedNormal, plasterK * .85 ) );`);
+  });
+  const tint = (m, c) => { const k = m.clone(); k.color = new THREE.Color(c); return k; };
+  const HM = {
+    mattone: brickMat,
+    intonaco_fango: withLightmap(texMat('mud', { ns: .7, color: '#f6e9d3' })),
+    terra: withLightmap(MAT.floor),
+    legno: withLightmap(MAT.wood),
+    palma: withLightmap(tint(MAT.wood, '#e9ddcb')),
+    stuoia: withLightmap(MAT.straw),
+    argilla: withLightmap(MAT.clay),
+    basalto: withLightmap(texMat('rock', { ns: 1, color: '#6d6864', roughness: .8 })),
+    pietra: withLightmap(MAT.stone),
+    lana: withLightmap(texMat('tent', { normal: false, color: '#e8d6c2', roughness: 1 })),
+    cenere: withLightmap(new THREE.MeshStandardMaterial({ color: '#3b3633', roughness: 1 })),
+  };
+  gltfL.loadAsync('models/env/casa_israelita.glb').then(g => {
+    const nodes = {}; g.scene.traverse(o => { nodes[o.name] = o; });
+    const casa = nodes.casa, porta = nodes.porta, sangue = nodes.sangue, fiamma = nodes.fiamma;
+    casa.traverse(o => { if (!o.isMesh) return; o.material = HM[o.material.name] || o.material; o.castShadow = o.receiveShadow = true; });
+    HROOT.add(casa);
+    porta.position.add(new THREE.Vector3(.55, 0, -2.945)); porta.traverse(o => { if (o.isMesh) { o.material = MAT.wood; o.castShadow = o.receiveShadow = true; } }); doorPivot.add(porta);
+    sangue.traverse(o => { if (o.isMesh) { o.material = MAT.blood; bloodMarks.push(o); o.visible = solvedHas(7); } }); HROOT.add(sangue);
+    if (fiamma) { lampFlame.position.set(cx + fiamma.position.x, fiamma.position.y, fiamma.position.z); houseLamp.position.copy(lampFlame.position).add(new THREE.Vector3(0, .25, 0)); }
+  }).catch(e => console.error(e));
+  // la cena: agnello arrostito intero, pane senza lievito, erbe amare (Esodo 12:8, 9) sulla tavola del modello
+  const plat = cyl(.42, .36, .05, MAT.clay, cx - .1, .45, -1.6, 22); void plat;
   const lamb = new THREE.Mesh(new THREE.SphereGeometry(.2, 18, 12), MAT.roast); lamb.scale.set(1.7, .65, .8); lamb.position.set(cx - .1, .56, -1.6); lamb.castShadow = true; scene.add(lamb);
   const lh = new THREE.Mesh(new THREE.SphereGeometry(.08, 12, 10), MAT.roast); lh.scale.set(1.4, .9, .9); lh.position.set(cx + .25, .58, -1.6); scene.add(lh);
   for (let i = 0; i < 4; i++) { const b = cyl(.15, .15, .025, MAT.bread, cx + .55, .44 + i * .028, -1.75 + (i % 2) * .05, 22); b.rotation.z = .02 * i; }
   cyl(.14, .1, .1, MAT.clay, cx - .65, .47, -1.85, 16); for (let i = 0; i < 8; i++) { const h2 = new THREE.Mesh(new THREE.ConeGeometry(.025, .2, 4), MAT.herbs); h2.position.set(cx - .65 + (Math.random() - .5) * .14, .58, -1.85 + (Math.random() - .5) * .14); h2.rotation.set((Math.random() - .5) * .8, 0, (Math.random() - .5) * .8); scene.add(h2); }
-  // lucerna d'argilla
-  const lampG = lathe([[0, 0], [.07, 0], [.08, .03], [.05, .05], [0, .05]], 14); const lm = new THREE.Mesh(lampG, MAT.clay); lm.position.set(cx + .1, .42, -1.25); lm.scale.set(1, 1, 1.4); scene.add(lm);
-  lampFlame = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: '#ffb35c', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); lampFlame.position.set(cx + .1, .52, -1.17); lampFlame.scale.set(.12, .2, 1); scene.add(lampFlame);
-  houseLamp = new THREE.PointLight('#ffb062', 0, 14, 1.5); houseLamp.position.set(cx + .1, .8, -1.2); houseLamp.castShadow = true; houseLamp.shadow.mapSize.set(512, 512); houseLamp.shadow.bias = -.002; scene.add(houseLamp);
-  for (let i = 0; i < 3; i++) jar(x0 + .6 + i * .55, z0 + .55, 1.1);
-  bx(1.2, .6, .7, MAT.straw, x1 - .9, .3, z0 + .7);
-  const basin = cyl(.36, .27, .22, MAT.clay, dx1 + .85, .11, z1 + .55, 18);
-  const bl = new THREE.Mesh(new THREE.CircleGeometry(.3, 18), MAT.blood); bl.rotation.x = -Math.PI / 2; bl.position.set(dx1 + .85, .2, z1 + .55); scene.add(bl); void basin;
-  // mazzo d'issopo accanto al catino
+  // fiamma della lucerna (la lucerna d'argilla e' nel modello)
+  lampFlame = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: '#ffb35c', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); lampFlame.position.set(cx + .1, .52, -1.15); lampFlame.scale.set(.12, .2, 1); scene.add(lampFlame);
+  houseLamp = new THREE.PointLight('#ffb062', 0, 14, 1.5); houseLamp.position.set(cx + .1, .78, -1.15); houseLamp.castShadow = true; houseLamp.shadow.mapSize.set(512, 512); houseLamp.shadow.bias = -.002; scene.add(houseLamp);
+  // catino con il sangue e mazzo d'issopo accanto alla porta (Esodo 12:22)
+  const basin = cyl(.36, .27, .22, MAT.clay, dx1 + .85, .11, z1 + .55, 18); void basin;
+  const bl = new THREE.Mesh(new THREE.CircleGeometry(.3, 18), MAT.blood); bl.rotation.x = -Math.PI / 2; bl.position.set(dx1 + .85, .2, z1 + .55); scene.add(bl);
   for (let i = 0; i < 9; i++) { const st = new THREE.Mesh(new THREE.CylinderGeometry(.006, .008, .4, 4), MAT.herbs); st.position.set(dx1 + 1.35 + (Math.random() - .5) * .05, .05, z1 + .5); st.rotation.set(Math.PI / 2 - .1, (Math.random() - .5) * .3, .3); scene.add(st); }
-  col(x0, x1, z0, z0 + t + .05); col(x0, x0 + t + .05, z0, z1); col(x1 - t - .05, x1, z0, z1);
-  col(x0, dx0, z1 - t - .05, z1); col(dx1, x1, z1 - t - .05, z1); col(dx0, dx1, z1 - t - .05, z1 + .05, () => !solvedHas(7));
-  col(cx - 1, cx + 1, -2.15, -1.05); col(dx1 + .45, dx1 + 1.2, z1 + .15, z1 + .9);
+  // collisioni: muri (vano della porta 1,3 m), porta chiusa fino all'enigma 7, arredi interni ed esterni
+  const t = .45;
+  col(x0, x1, z0, z0 + t); col(x0, x0 + t, z0, z1); col(x1 - t, x1, z0, z1);
+  col(x0, cx - .65, z1 - t, z1); col(cx + .65, x1, z1 - t, z1); col(cx - .65, cx + .65, z1 - t, z1 + .05, () => !solvedHas(7));
+  col(cx - 1, cx + 1, -2.15, -1.05);                 // tavola
+  col(x0 + .4, x0 + 1.0, -2.8, .4);                  // panca di fango
+  col(20.5, 21.6, -2.8, -1.5);                       // giare
+  col(20.9, 21.6, -.65, .15);                        // macina
+  col(20.15, 21.05, 1.3, 2.2);                       // focolare
+  col(16.75, 17.25, 2.1, 2.6);                       // brocca dell'acqua
+  col(14.4, 15.4, 4.0, 5.0);                         // forno
+  col(22.05, 22.8, 1.0, 1.6); col(22.2, 22.9, -.25, .7); // scala e legna
+  col(dx1 + .45, dx1 + 1.2, z1 + .15, z1 + .9);      // catino
 }
 
 /* =====================================================================
@@ -1301,6 +1352,8 @@ function loop() {
   sun.intensity = L.sunI * (1 - .9 * insideK); hemi.intensity = L.hemiI * (1 - .6 * insideK);
   const lampOn = phaseNow() !== 'day' || inside ? 1 : 0;
   houseLamp.intensity += ((lampOn ? 22 + Math.sin(t * 11) * 2 + Math.sin(t * 7.3) * 1.5 : 0) - houseLamp.intensity) * Math.min(1, dt * 6);
+  LM.night.value = THREE.MathUtils.clamp((.28 - L.hemiI) / .14, 0, 1);   // segue la transizione della luce della scena
+  LM.gain.value = THREE.MathUtils.lerp(L.hemiI / .45, 1, LM.night.value);
   houseLamp.castShadow = lampOn && Math.hypot(P.x - 18, P.z) < 20; lampFlame.visible = !!lampOn; lampFlame.scale.y = .2 + Math.sin(t * 13) * .02;
   for (const f of fires) { f.scale.set(.85 + Math.sin(t * 9 + f.position.x) * .08, 1.1 + Math.sin(t * 11 + f.position.z) * .15, 1); f.material.opacity = phaseNow() === 'day' ? .55 : 1; }
   const cx = finale ? 140 : running ? P.x : 0, cz = finale ? 0 : running ? P.z : 0;
