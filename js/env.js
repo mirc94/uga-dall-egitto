@@ -24,18 +24,22 @@ const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)
 export function texLoader(manager, renderer) {
   const tl = new THREE.TextureLoader(manager), il = new THREE.ImageLoader(manager); const cache = {};
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  // le texture dei materiali arrivano da due soli file (atlante_colore e atlante_rilievo, strati di 1024 px in colonna):
-  // ogni richiesta 'tex/<nome>_albedo.jpg' o '_normal.jpg' diventa uno strato ritagliato dall'atlante
+  // le texture dei materiali arrivano dall'atlante (blender/atlante_texture.py): fogli con strati di 2048 px;
+  // su telefoni e tablet, o se la scheda video non regge 4096 px, la versione leggera a 1024 px in un solo file
+  const light = matchMedia('(pointer: coarse)').matches || renderer.capabilities.maxTextureSize < 4096;
   const sheets = {};
+  const sheet = f => sheets[f] || (sheets[f] = new Promise(res => il.load(`tex/${f}`, res)));
   const fromAtlas = url => {
     const m = /^tex\/([a-z]+)_(albedo|normal)\.jpg$/.exec(url); if (!m) return null;
     const kind = m[2] === 'albedo' ? 'colore' : 'rilievo', i = ATLANTE[kind][m[1]]; if (i === undefined) return null;
-    const t = new THREE.Texture(), S = ATLANTE.size, copies = [t];
+    const t = new THREE.Texture(), copies = [t];
     t.clone = function () { const c = THREE.Texture.prototype.clone.call(this); if (!this.image) copies.push(c); return c; };   // le copie ricevono lo strato quando arriva
-    sheets[kind] = sheets[kind] || new Promise(res => il.load(`tex/atlante_${kind}.webp`, res));
-    sheets[kind].then(img => {
+    const S = light ? ATLANTE.leggero.size : ATLANTE.size, per = ATLANTE.per * ATLANTE.per;
+    const file = light ? ATLANTE.leggero[kind] : ATLANTE.fogli[kind][Math.floor(i / per)];
+    const j = i % per, sx = light ? 0 : (j % ATLANTE.per) * S, sy = light ? i * S : Math.floor(j / ATLANTE.per) * S;
+    sheet(file).then(img => {
       const c = document.createElement('canvas'); c.width = c.height = S;
-      c.getContext('2d').drawImage(img, 0, i * S, S, S, 0, 0, S, S);
+      c.getContext('2d').drawImage(img, sx, sy, S, S, 0, 0, S, S);
       for (const k of copies) { k.image = c; k.needsUpdate = true; }
     });
     return t;
