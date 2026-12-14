@@ -105,6 +105,25 @@ export function makeSky(renderer, scene) {
 /* =====================================================================
    TERRENO
    ===================================================================== */
+/* ---------- terreno modellato in Blender (blender/terreno.py): dislivello, suolo, piante ---------- */
+export const TERR = await fetch('models/env/terreno.bin').then(r => r.ok ? r.arrayBuffer() : null).then(buf => {
+  if (!buf) return null;
+  const dv = new DataView(buf), n = dv.getUint32(4, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, n)));
+  let o = 8 + n; const N = h.nx * h.nz;
+  const off = new Int16Array(buf.slice(o, o + N * 2)); o += N * 2;
+  const spl = new Uint8Array(buf, o, N * 3); o += N * 3; o += (4 - o % 4) % 4;
+  const piante = {}; for (const [k, c] of Object.entries(h.piante)) { piante[k] = new Float32Array(buf, o, c * 4); o += c * 16; }
+  return { ...h, off, spl, piante };
+}).catch(() => null);
+function terrSample(x, z, get) {
+  const T = TERR; if (!T) return 0;
+  const fx = (x - T.x0) / T.dx, fz = (z - T.z0) / T.dx;
+  if (fx < 0 || fz < 0 || fx >= T.nx - 1 || fz >= T.nz - 1) return 0;
+  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz, i = iz * T.nx + ix;
+  return (get(i) * (1 - u) + get(i + 1) * u) * (1 - v) + (get(i + T.nx) * (1 - u) + get(i + T.nx + 1) * u) * v;
+}
+const terrOff = (x, z) => terrSample(x, z, i => TERR.off[i]) * .001;
+const terrSplat = (x, z, c) => terrSample(x, z, i => TERR.spl[i * 3 + c]) / 255;
 export const NILE = { x0: -400, x1: 36, z0: -34, z1: -26 };
 export const SEA_X = 134;
 export function heightAt(x, z) {
@@ -116,7 +135,7 @@ export function heightAt(x, z) {
   if (x < NILE.x1 + 6) { const d = Math.abs(z - (NILE.z0 + NILE.z1) / 2); const fade = sstep(NILE.x1 + 6, NILE.x1 - 2, x); h -= fade * (1 - sstep(3.2, 6.5, d)) * .9; }
   // dolci ondulazioni del suolo
   h += (fbm(x * .05 + 9, z * .05) - .5) * .25 * (out > 0 ? 0 : 1);
-  return h;
+  return h + terrOff(x, z);   // argini del Nilo, campi, canali e uadi modellati in Blender
 }
 function splatAt(x, z) {
   let dirt = 0, green = 0, wet = 0;
@@ -132,15 +151,23 @@ function splatAt(x, z) {
   // spiaggia del mare
   wet = Math.max(wet, sstep(SEA_X - 5, SEA_X, x));
   if (x > SEA_X) { wet = 1; green = 0; dirt = 0; }
+  if (TERR) { dirt = Math.max(dirt, terrSplat(x, z, 0)); green = Math.max(green, terrSplat(x, z, 1)); wet = Math.max(wet, terrSplat(x, z, 2)); }
   return [Math.min(1, dirt), Math.min(1, green) * (1 - dirt * .7), wet];
 }
 export function makeGround(scene, T) {
   const S = 1800, seg = 300;
+  // terreno lontano, a maglie larghe; sotto la zona di gioco lascia il posto alla maglia fine
+  const PX0 = -128, PX1 = 143, PZ0 = -54, PZ1 = 54, PD = .6;
   const g = new THREE.PlaneGeometry(S, S, seg, seg); g.rotateX(-Math.PI / 2); g.translate(60, 0, 0);
   const p = g.attributes.position, spl = new Float32Array(p.count * 3);
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, heightAt(x, z)); spl.set(splatAt(x, z), i * 3); }
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); const inner = x > PX0 + 8 && x < PX1 - 8 && z > PZ0 + 8 && z < PZ1 - 8; p.setY(i, heightAt(x, z) - (inner ? 3 : .03)); spl.set(splatAt(x, z), i * 3); }
   g.setAttribute('splat', new THREE.BufferAttribute(spl, 3)); g.computeVertexNormals();
   const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * S / 7, uv.getY(i) * S / 7);
+  const nx = Math.round((PX1 - PX0) / PD), nz = Math.round((PZ1 - PZ0) / PD);
+  const f = new THREE.PlaneGeometry(PX1 - PX0, PZ1 - PZ0, nx, nz); f.rotateX(-Math.PI / 2); f.translate((PX0 + PX1) / 2, 0, (PZ0 + PZ1) / 2);
+  const fp = f.attributes.position, fs = new Float32Array(fp.count * 3), fu = f.attributes.uv;
+  for (let i = 0; i < fp.count; i++) { const x = fp.getX(i), z = fp.getZ(i); fp.setY(i, heightAt(x, z)); fs.set(splatAt(x, z), i * 3); fu.setXY(i, (x - 60 + S / 2) / 7, (-z + S / 2) / 7); }
+  f.setAttribute('splat', new THREE.BufferAttribute(fs, 3)); f.computeVertexNormals();
   const mat = new THREE.MeshStandardMaterial({ map: T('tex/sand_albedo.jpg', { srgb: true }), normalMap: T('tex/sand_normal.jpg'), normalScale: new THREE.Vector2(.8, .8), roughness: .97 });
   const dirt = T('tex/dirt_albedo.jpg', { srgb: true });
   mat.onBeforeCompile = sh => {
@@ -158,7 +185,8 @@ export function makeGround(scene, T) {
       diffuseColor.rgb *= c;`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .55, vSplat.b * .8);');
   };
   const m = new THREE.Mesh(g, mat); m.receiveShadow = true; scene.add(m);
-  return m;
+  const fine = new THREE.Mesh(f, mat); fine.receiveShadow = true; scene.add(fine);
+  return fine;
 }
 
 /* ---------- montagne a sud di Piairòt ---------- */
@@ -408,12 +436,21 @@ export function makeTufts(scene, T, pts, { color = '#ffffff', size = [.5, 1], se
   pts.forEach(([x, z], i) => { const s = size[0] + r() * (size[1] - size[0]); d.position.set(x, heightAt(x, z) - .02, z); d.rotation.set(0, r() * 6, 0); d.scale.set(s * (1.1 + r() * .4), s, s); d.updateMatrix(); im.setMatrixAt(i, d.matrix); });
   im.castShadow = shadow; im.receiveShadow = true; scene.add(im); return im;
 }
+// carte incrociate con trasparenza (orzo, canne) dalle immagini renderizzate in Blender; pts = [x, z, rotazione, scala] * n
+export function makeCards(scene, T, pts, { tex, w = 1, h = 1, wind = .06, color = '#ffffff', shadow = false, sink = .03 } = {}) {
+  const n = pts.length / 4;
+  const g = mergeGeometries([0, 1].map(i => { const p = new THREE.PlaneGeometry(w, h); p.translate(0, h / 2, 0); p.rotateY(i * Math.PI / 2 + .4); return p; }));
+  const mat = addWind(new THREE.MeshStandardMaterial({ map: T(tex, { srgb: true }), color, alphaTest: .5, side: THREE.DoubleSide, roughness: .85 }), wind);
+  const im = new THREE.InstancedMesh(g, mat, n), d = new THREE.Object3D();
+  for (let i = 0; i < n; i++) { const x = pts[i * 4], z = pts[i * 4 + 1], s = pts[i * 4 + 3]; d.position.set(x, heightAt(x, z) - sink, z); d.rotation.set(0, pts[i * 4 + 2], 0); d.scale.set(s, s * (.9 + (i % 7) * .03), s); d.updateMatrix(); im.setMatrixAt(i, d.matrix); }
+  im.castShadow = shadow; im.receiveShadow = true; scene.add(im); return im;
+}
 // sassi sparsi
 export function makeStones(scene, T, pts) {
-  const g = new THREE.IcosahedronGeometry(.3, 2); const p = g.attributes.position, r = rng(5);
-  for (let i = 0; i < p.count; i++) { const k = .75 + r() * .4; p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * .7, p.getZ(i) * k); }
+  const g = new THREE.IcosahedronGeometry(.3, 1); const p = g.attributes.position, r = rng(5);
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = .9 + .12 * Math.sin(x * 9 + z * 7) + .08 * Math.cos(y * 11); p.setXYZ(i, x * k * 1.15, y * k * .55, z * k); }   // ciottoli levigati e piatti
   g.computeVertexNormals();
-  const im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ map: T('tex/limestone_albedo.jpg', { srgb: true }), color: '#9c8466', roughness: .95 }), pts.length), d = new THREE.Object3D();
-  pts.forEach(([x, z], i) => { const s = .2 + r() * .7; d.position.set(x, heightAt(x, z), z); d.rotation.set(r(), r() * 6, r()); d.scale.setScalar(s); d.updateMatrix(); im.setMatrixAt(i, d.matrix); });
+  const im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ map: T('tex/limestone_albedo.jpg', { srgb: true }), color: '#cdbda4', roughness: .9 }), pts.length), d = new THREE.Object3D();
+  pts.forEach(([x, z, k = 1], i) => { const s = (.2 + r() * .7) * k; d.position.set(x, heightAt(x, z), z); d.rotation.set(r(), r() * 6, r()); d.scale.setScalar(s); d.updateMatrix(); im.setMatrixAt(i, d.matrix); });
   im.castShadow = true; im.receiveShadow = true; scene.add(im);
 }

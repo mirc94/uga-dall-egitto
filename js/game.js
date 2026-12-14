@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { addWind, rng, shared, texLoader, makeSky, makeGround, makeNile, makeSea, makeMountains, makePalms, makePapyrus, makeTufts, makeStones, heightAt, NILE, SEA_X } from './env.js';
+import { addWind, rng, shared, texLoader, makeSky, makeGround, makeNile, makeSea, makeMountains, makePalms, makePapyrus, makeTufts, makeStones, makeCards, TERR, heightAt, NILE, SEA_X } from './env.js';
 import { makePerson, fabricTexture, lathe, animatePeople } from './people.js';
 import { loadAnimals, placeAnimals } from './animals.js';
 import { createPost, createPillar, createDust } from './fx.js';
@@ -389,20 +389,21 @@ const PUZ_NEAR = (x, z, d) => PUZZLES.some(p => Math.hypot(p.at.x - x, p.at.z - 
   for (let i = palmsList.length - 1; i >= 0; i--) if (!HOUSE_FREE(...palmsList[i])) palmsList.splice(i, 1);
   PALM_PROC = makePalms(scene, T, palmsList); PALM_SPOTS = palmsList;
   palmsList.forEach(([x, z]) => col(x - .35, x + .35, z - .35, z + .35));
-  // papiro lungo il Nilo (Esodo 2:3)
-  const pap = []; for (let i = 0; i < 1500; i++) { const x = -150 + r() * 188; const side = r() < .5 ? -1 : 1; const z = -30 + side * (3.4 + Math.pow(r(), 1.6) * 2.2); if (!(Math.abs(x + 44) < 3 && side > 0)) pap.push([x, z]); }
+  // papiro lungo il Nilo (Esodo 2:3), canne, orzo e sassi: punti distribuiti in Blender con i Geometry Nodes (blender/terreno.py)
+  const pts2 = a => { const o = []; for (let i = 0; i < a.length; i += 4) o.push([a[i], a[i + 1], a[i + 3]]); return o; };
+  const pap = TERR ? pts2(TERR.piante.papiro) : [];
+  if (TERR) {
+    makeCards(scene, T, TERR.piante.canne, { tex: 'tex/canne.png', w: 1.6, h: 3.2, wind: .05, shadow: true, sink: .05 });
+    makeCards(scene, T, TERR.piante.orzo, { tex: 'tex/orzo.png', w: 1.1, h: 1.1, wind: .07, color: '#f4e6c4' });
+  }
   makePapyrus(scene, T, pap);
   // erba: rive del Nilo e Gosen
   const grass = [];
   for (let i = 0; i < 6000; i++) { const x = -120 + r() * 165, z = -46 + r() * 92; const dn = Math.abs(z + 30); const inGos = x > -30 && x < 37; const p = (x < 40 && dn < 13 && dn > 4.2 ? .7 : 0) + (inGos ? .35 : 0); if (r() < p && !PUZ_NEAR(x, z, 2) && Math.abs(z + Math.sin(x * .05) * 1.2) > 2.5) grass.push([x, z]); }
   makeTufts(scene, T, grass, { color: '#d8e0b8', size: [.35, .8], seed: 4 });
-  // campi d'orzo maturo a Gosen: a Gosen non cadde la grandine (Esodo 9:26, 31)
-  const barley = [];
-  for (const [x0, x1, z0, z1] of [[-27, -9, 24, 41], [12, 30, 22, 40], [-27, -13, -24, -21]]) for (let x = x0; x < x1; x += .55) for (let z = z0; z < z1; z += .55) barley.push([x + (r() - .5) * .4, z + (r() - .5) * .4]);
-  makeTufts(scene, T, barley, { color: '#f2d27e', size: [.8, 1.05], seed: 6 });
-  // sassi nel deserto
-  const st = []; for (let i = 0; i < 500; i++) { const x = 38 + r() * 95, z = -43 + r() * 86; if (!PUZ_NEAR(x, z, 3) && Math.abs(z) > 3) st.push([x, z]); }
-  for (let i = 0; i < 160; i++) { const x = -112 + r() * 70, z = -20 + r() * 63; if (!PUZ_NEAR(x, z, 3) && Math.abs(z) > 3) st.push([x, z]); }
+  // campi d'orzo maturo a Gosen: a Gosen non cadde la grandine (Esodo 9:26, 31); ora sono carte di Blender, sopra
+  // sassi: nello uadi, nel deserto e verso Ràmses (Geometry Nodes)
+  const st = TERR ? pts2(TERR.piante.sassi) : [];
   makeStones(scene, T, st);
 }
 
@@ -868,7 +869,7 @@ const ANIM = [];
   // l'agnello custodito dal 10° al 14° giorno, legato accanto alla casa (Esodo 12:3-6)
   add('agnello', 23.2, 4.2, -1.2, { graze: true });
   // buoi e asini nel villaggio, cavalli presso il palazzo, un asino al cantiere
-  add('bue', -16, 30, 1); add('bue', -13.5, 31, 1.2); add('asino', 26, 4, -.6); add('asino', -26, 10, 2); add('mucca', 20, 30, 2.5); add('vitellino', 21.6, 31, 2.1);
+  add('bue', -4, 30, 1); add('bue', -2, 31.5, 1.2);   // tra i due campi d'orzo, non dentro add('asino', 26, 4, -.6); add('asino', -26, 10, 2); add('mucca', 20, 30, 2.5); add('vitellino', 21.6, 31, 2.1);
   add('cavallo', -53, -14, -1.6); add('cavallo', -52, -12.6, -1.4); add('asino', -66, 25, 1.4);
   // Succòt e Piairòt: greggi e mandrie (Esodo 12:38), cammelli e asini
   for (let i = 0; i < 16; i++) add('pecora', 64 + r() * 8, -24 + r() * 10);
