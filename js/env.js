@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { Water } from 'three/addons/objects/Water.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { ATLANTE } from './atlante.js';
 
 export function rng(seed) {
   return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -21,12 +22,28 @@ const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)
 
 /* ---------- caricamento texture ---------- */
 export function texLoader(manager, renderer) {
-  const tl = new THREE.TextureLoader(manager); const cache = {};
+  const tl = new THREE.TextureLoader(manager), il = new THREE.ImageLoader(manager); const cache = {};
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  // le texture dei materiali arrivano da due soli file (atlante_colore e atlante_rilievo, strati di 1024 px in colonna):
+  // ogni richiesta 'tex/<nome>_albedo.jpg' o '_normal.jpg' diventa uno strato ritagliato dall'atlante
+  const sheets = {};
+  const fromAtlas = url => {
+    const m = /^tex\/([a-z]+)_(albedo|normal)\.jpg$/.exec(url); if (!m) return null;
+    const kind = m[2] === 'albedo' ? 'colore' : 'rilievo', i = ATLANTE[kind][m[1]]; if (i === undefined) return null;
+    const t = new THREE.Texture(), S = ATLANTE.size, copies = [t];
+    t.clone = function () { const c = THREE.Texture.prototype.clone.call(this); if (!this.image) copies.push(c); return c; };   // le copie ricevono lo strato quando arriva
+    sheets[kind] = sheets[kind] || new Promise(res => il.load(`tex/atlante_${kind}.webp`, res));
+    sheets[kind].then(img => {
+      const c = document.createElement('canvas'); c.width = c.height = S;
+      c.getContext('2d').drawImage(img, 0, i * S, S, S, 0, 0, S, S);
+      for (const k of copies) { k.image = c; k.needsUpdate = true; }
+    });
+    return t;
+  };
   return (url, { srgb = false, repeat = 1 } = {}) => {
     const key = url + '|' + repeat;
     if (cache[key]) return cache[key];
-    const t = tl.load(url);
+    const t = fromAtlas(url) || tl.load(url);
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); t.anisotropy = aniso;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     return (cache[key] = t);

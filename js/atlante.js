@@ -1,0 +1,2 @@
+// generato da blender/atlante_texture.py: strati dell'atlante delle texture
+export const ATLANTE = {"size": 1024, "colore": {"mudbrick": 0, "plaster": 1, "mud": 2, "dirt": 3, "beam": 4, "straw": 5, "limestone": 6, "tent": 7, "rock": 8, "sand": 9, "palmtrunk": 10}, "rilievo": {"mudbrick": 0, "plaster": 1, "mud": 2, "dirt": 3, "beam": 4, "straw": 5, "limestone": 6, "rock": 7, "sand": 8, "palmtrunk": 9}};
