@@ -501,29 +501,16 @@ function gateWall(x, cond) {
    ZONA 2 · GOSEN
    ===================================================================== */
 function oven(x, z) { const g = lathe([[.55, 0], [.55, .2], [.48, .55], [.28, .8], [.2, .82], [0, .82]], 18); const m = new THREE.Mesh(g, MAT.brickRaw); m.position.set(x, heightAt(x, z), z); m.castShadow = m.receiveShadow = true; scene.add(m); col(x - .6, x + .6, z - .6, z + .6); }
-function house(cx, cz, w, d, hh = 3.2) {
-  bx(w, hh, d, MAT.brick, cx, hh / 2, cz);
-  bx(w + .25, .3, d + .25, MAT.plaster, cx, hh + .15, cz);
-  bx(w + .25, .35, .2, MAT.brick, cx, hh + .47, cz + (d / 2 + .02)); bx(w + .25, .35, .2, MAT.brick, cx, hh + .47, cz - (d / 2 + .02));
-  bx(.2, .35, d, MAT.brick, cx - (w / 2 + .02), hh + .47, cz); bx(.2, .35, d, MAT.brick, cx + (w / 2 + .02), hh + .47, cz);
-  // travi di palma che sporgono dal tetto
-  const side = cz > 0 ? -1 : 1;
-  for (let i = 0; i < Math.floor(w / .7); i++) cyl(.07, .07, d + .7, MAT.wood, cx - w / 2 + .35 + i * .7, hh - .12, cz, 7).rotation.x = Math.PI / 2;
-  // porta con stipiti e architrave
-  bx(1.1, 2.05, .12, MAT.dark, cx, 1.03, cz + side * (d / 2 + .02));
-  bx(.16, 2.25, .22, MAT.wood, cx - .63, 1.12, cz + side * (d / 2 + .05)); bx(.16, 2.25, .22, MAT.wood, cx + .63, 1.12, cz + side * (d / 2 + .05)); bx(1.5, .2, .24, MAT.wood, cx, 2.3, cz + side * (d / 2 + .05));
-  bx(.5, .4, .06, MAT.dark, cx + w / 3, 2.3, cz + side * (d / 2 + .02));
-  // sul tetto: fasci di steli e un graticcio
-  bx(1.4, .45, .8, MAT.straw, cx + w / 4, hh + .55, cz); cyl(.4, .4, .2, MAT.straw, cx - w / 4, hh + .4, cz, 10);
-  // scala a pioli appoggiata
-  const lad = new THREE.Group(); lad.position.set(cx + w / 2 + .35, 0, cz + side * (d / 4)); lad.rotation.z = .2; scene.add(lad);
-  for (const s of [-.22, .22]) bx(.07, 3.6, .07, MAT.wood, 0, 1.75, s, { parent: lad });
-  for (let i = 0; i < 9; i++) bx(.05, .05, .44, MAT.wood, 0, .3 + i * .38, 0, { parent: lad });
-  oven(cx - w / 2 - .9, cz + side * (d / 2 + 1.2));
-  jar(cx + .9, cz + side * (d / 2 + .5), 1.2);
-  col(cx - w / 2, cx + w / 2 + .6, cz - d / 2, cz + d / 2);
+// case del villaggio: varianti composte con il kit di Blender (blender/kit_ambienti.py), porta verso il centro
+const KIT_PLACE = [];
+const KIT_FOOT = { casa_A: [-3.2, 4.0, 2.4], casa_B: [-3.6, 4.5, 2.4], casa_C: [-3.2, 2.4, 2.0] };   // x min, x max, mezza profondita'
+function house(cx, cz, v) {
+  const ry = cz > 0 ? Math.PI : 0, s = ry ? -1 : 1, [a, b, d] = KIT_FOOT[v];
+  KIT_PLACE.push([v, cx, cz, ry]);
+  const xa = cx + s * a, xb = cx + s * b; col(Math.min(xa, xb), Math.max(xa, xb), cz - d, cz + d);
+  if (v === 'casa_C') col(cx + s * 1.7, cx + s * 2.7, cz + s * 2.5, cz + s * 3.5);   // forno davanti
 }
-for (const [x, z, w, d] of [[-20, -14, 6, 5], [-4, 16, 6, 5], [10, -16, 7, 5], [29, -14, 6, 5], [31, 14, 6, 5], [-22, 18, 5, 5], [8, 16, 5, 4]]) house(x, z, w, d);
+for (const [x, z, v] of [[-20, -14, 'casa_A'], [-4, 16, 'casa_A'], [10, -16, 'casa_B'], [29, -14, 'casa_A'], [31, 14, 'casa_B'], [-22, 18, 'casa_C'], [8, 16, 'casa_C']]) house(x, z, v);
 // pozzo (enigma 5)
 {
   const wg = lathe([[1.0, 0], [1.15, 0], [1.15, .9], [1.0, .95], [.9, .9], [.9, 0]], 26); const uv = wg.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 4, uv.getY(i) * .8);
@@ -537,13 +524,26 @@ for (const [x, z, w, d] of [[-20, -14, 6, 5], [-4, 16, 6, 5], [10, -16, 7, 5], [
 // recinto delle pecore (enigma 6)
 {
   const x0 = -2, x1 = 6, z0 = -11.5, z1 = -6.5;
-  const post = (x, z) => cyl(.06, .07, 1.1, MAT.wood, x, .55, z, 7);
-  for (let x = x0; x <= x1 + .01; x += 1) { post(x, z0); post(x, z1); }
-  for (let z = z0; z <= z1 + .01; z += 1) { post(x0, z); post(x1, z); }
-  for (const y of [.45, .85]) { bx(x1 - x0, .07, .06, MAT.wood, (x0 + x1) / 2, y, z0); bx(x1 - x0, .07, .06, MAT.wood, (x0 + x1) / 2, y, z1); bx(.06, .07, z1 - z0, MAT.wood, x0, y, (z0 + z1) / 2); bx(.06, .07, z1 - z0, MAT.wood, x1, y, (z0 + z1) / 2); }
+  KIT_PLACE.push(['recinto', 2, -9, 0]);   // muretto di pietre a secco con rami spinosi, varco verso l'enigma 6
   const hay = new THREE.Mesh(new THREE.CircleGeometry(2.4, 20), MAT.straw); hay.rotation.x = -Math.PI / 2; hay.position.set(2, .03, -9); scene.add(hay);
   bx(1.6, .35, .5, MAT.wood, 4.5, .18, -7.2);
   col(x0 - .2, x1 + .2, z0 - .2, z1 + .2);
+}
+// mattoni crudi con intonaco di fango che cade a chiazze: maschera nel colore dei vertici, come in Blender (kit_lib.py)
+let PLASTER_TEX = null;
+function plasterPatch(sh) {
+  PLASTER_TEX = PLASTER_TEX || T('tex/plaster_albedo.jpg', { srgb: true });
+  sh.uniforms.plasterMap = { value: PLASTER_TEX };
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 color; varying float vPlaster;')
+    .replace('#include <uv_vertex>', '#include <uv_vertex>\nvPlaster = color.r;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D plasterMap; varying float vPlaster; float plasterK;')
+    .replace('#include <map_fragment>', `#include <map_fragment>
+      float bLum = dot( diffuseColor.rgb, vec3( .2126, .7152, .0722 ) );
+      plasterK = smoothstep( .46, .52, vPlaster + ( bLum - .18 ) * 1.2 );
+      vec3 pl = texture2D( plasterMap, vMapUv * ( 1.6 / 3.0 ) ).rgb * vec3( 1.2, .98, .68 );
+      diffuseColor.rgb = mix( diffuseColor.rgb, pl, plasterK );`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      normal = normalize( mix( normal, nonPerturbedNormal, plasterK * .85 ) );`);
 }
 // la casa della famiglia (enigmi 7 e 8): modello Blender con luce precalcolata (blender/casa_israelita.py)
 const HOUSE = { x0: 14, x1: 22, z0: -3.2, z1: 3.2, dx0: 17.5, dx1: 18.5 };
@@ -576,20 +576,7 @@ const LM = { night: { value: 0 }, gain: { value: 1 }, max: { value: new THREE.Ve
     return m;
   };
   // mattoni crudi con intonaco di fango che cade a chiazze (maschera nel colore dei vertici, come in Blender)
-  const plaster = T('tex/plaster_albedo.jpg', { srgb: true });
-  const brickMat = withLightmap(MAT.brick, sh => {
-    sh.uniforms.plasterMap = { value: plaster };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 color; varying float vPlaster;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvPlaster = color.r;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D plasterMap; varying float vPlaster; float plasterK;')
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        float bLum = dot( diffuseColor.rgb, vec3( .2126, .7152, .0722 ) );
-        plasterK = smoothstep( .46, .52, vPlaster + ( bLum - .18 ) * 1.2 );
-        vec3 pl = texture2D( plasterMap, vMapUv * ( 1.6 / 3.0 ) ).rgb * vec3( 1.2, .98, .68 );
-        diffuseColor.rgb = mix( diffuseColor.rgb, pl, plasterK );`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        normal = normalize( mix( normal, nonPerturbedNormal, plasterK * .85 ) );`);
-  });
+  const brickMat = withLightmap(MAT.brick, plasterPatch);
   const tint = (m, c) => { const k = m.clone(); k.color = new THREE.Color(c); return k; };
   const HM = {
     mattone: brickMat,
@@ -645,17 +632,9 @@ const LM = { night: { value: 0 }, gain: { value: 1 }, max: { value: new THREE.Ve
    ZONA 3 · IL CAMMINO VERSO IL MARE
    ===================================================================== */
 function tent(x, z, s = 1, ry = 0) {
-  const g = new THREE.Group(); g.position.set(x, heightAt(x, z), z); g.rotation.y = ry; scene.add(g);
-  // tenda a due falde con teli tesi
-  const W = 3.2 * s, D = 2.6 * s, H = 2 * s;
-  const geo = new THREE.BufferGeometry();
-  const v = [-W / 2, 0, -D / 2, -W / 2, H, 0, -W / 2, 0, D / 2, W / 2, 0, -D / 2, W / 2, H, 0, W / 2, 0, D / 2];
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 1.2, 0, 0, 2, 0, 2, 1.2, 2, 0], 2));
-  geo.setIndex([0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4]); geo.computeVertexNormals();
-  const m = new THREE.Mesh(geo, MAT.tent); m.castShadow = m.receiveShadow = true; g.add(m);
-  const back = new THREE.Mesh(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-W / 2, 0, -D / 2), new THREE.Vector3(-W / 2, H, 0), new THREE.Vector3(-W / 2, 0, D / 2)]), MAT.tent); back.geometry.computeVertexNormals(); g.add(back);
-  for (const sx of [-W / 2 - .05, W / 2 + .05]) bx(.07, H + .2, .07, MAT.wood, sx, (H + .2) / 2, 0, { parent: g });
-  col(x - 1.8 * s, x + 1.8 * s, z - 1.8 * s, z + 1.8 * s);
+  // tenda di pelo di capra dal kit di Blender; le piu' grandi sono la variante a tre pali
+  KIT_PLACE.push([s > .98 ? 'tenda_A' : 'tenda_B', x, z, ry, s > .98 ? s * .85 : s]);
+  col(x - 1.9 * s, x + 1.9 * s, z - 1.9 * s, z + 1.9 * s);
 }
 function campfire(x, z) {
   for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; const s = new THREE.Mesh(new THREE.IcosahedronGeometry(.18, 0), MAT.stone); s.position.set(x + Math.cos(a) * .55, .1, z + Math.sin(a) * .55); s.castShadow = true; scene.add(s); }
@@ -668,6 +647,41 @@ const fires = [];
   const r = rng(31);
   for (const [xa, xb, za, zb, n] of [[48, 64, 9, 26, 8], [48, 64, -26, -9, 8], [96, 124, 31, 38, 6], [96, 124, -38, -31, 6]]) for (let i = 0; i < n; i++) tent(xa + r() * (xb - xa), za + r() * (zb - za), .8 + r() * .35, r() * 3);
   for (const [x, z] of [[60, 5], [112, 9], [103, -9], [52, -6]]) campfire(x, z);
+}
+
+/* ---------- kit di ambienti costruito in Blender: case di Gosen, recinto, tende, magazzino in costruzione ---------- */
+{
+  KIT_PLACE.push(['cantiere_magazzino', -72, 36, Math.PI]); col(-78, -66, 31.5, 40.5);   // citta'-deposito in costruzione (Esodo 1:11)
+  const ao = T('models/env/kit_ambienti_ao.webp'); ao.flipY = false; ao.colorSpace = THREE.NoColorSpace; ao.channel = 1; ao.wrapS = ao.wrapT = THREE.ClampToEdgeWrapping;
+  const tint = (m, c) => { const k = m.clone(); k.color = new THREE.Color(c); return k; };
+  const BASE = {
+    mattone: MAT.brick, intonaco_fango: texMat('mud', { ns: .7, color: '#f6e9d3' }), terra: MAT.floor, legno: MAT.wood, palma: tint(MAT.wood, '#e9ddcb'),
+    stuoia: MAT.straw, argilla: MAT.clay, pietra: MAT.stone, lana: texMat('tent', { normal: false, color: '#e8d6c2', roughness: 1 }),
+    pelo_capra: tint(MAT.tent, '#6e6359'), corda: new THREE.MeshStandardMaterial({ color: '#8a7350', roughness: 1 }),
+    spine: tint(MAT.wood, '#7d7062'), sasso: MAT.stone,
+  };
+  const KM = {};
+  const kitMat = n => KM[n] || (KM[n] = (() => {
+    const m = (BASE[n] || MAT.wood).clone(); m.aoMap = ao; m.aoMapIntensity = .85;
+    if (n === 'mattone') { m.onBeforeCompile = plasterPatch; m.customProgramCacheKey = () => 'kitBrick'; }
+    if (n === 'pelo_capra') m.side = THREE.DoubleSide;
+    return m;
+  })());
+  gltfL.loadAsync('models/env/kit_ambienti.glb').then(g => {
+    g.scene.updateMatrixWorld(true);
+    const by = {}; for (const p of KIT_PLACE) (by[p[0]] = by[p[0]] || []).push(p);
+    const d = new THREE.Object3D();
+    for (const [name, list] of Object.entries(by)) {
+      const root = g.scene.getObjectByName(name); if (!root) { console.warn('kit: manca', name); continue; }
+      const mats = list.map(([, x, z, ry, s = 1]) => { d.position.set(x, heightAt(x, z) - .02, z); d.rotation.set(0, ry, 0); d.scale.setScalar(s); d.updateMatrix(); return d.matrix.clone(); });
+      root.traverse(o => {
+        if (!o.isMesh) return;
+        const local = o.matrixWorld.clone(), im = new THREE.InstancedMesh(o.geometry, kitMat(o.material.name), list.length);
+        mats.forEach((m, i) => im.setMatrixAt(i, m.clone().multiply(local)));
+        im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
+      });
+    }
+  }).catch(e => console.error(e));
 }
 // torre di Mìgdol (Esodo 14:2)
 bx(6, 13, 6, MAT.brick, 112, 6.5, 52); for (let i = 0; i < 8; i++) bx(1.1, 1.2, 1.1, MAT.brick, 109.5 + (i % 4) * 1.66, 13.6, i < 4 ? 49.5 : 54.5);

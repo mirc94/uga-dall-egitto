@@ -1,0 +1,330 @@
+# Fuga dall'Egitto - kit modulare di ambienti e varianti composte per Gosen, il cantiere e gli accampamenti.
+# Uso:  python3 kit_ambienti.py [--bake] [--res 2048] [--samples 48]
+# Esporta  models/env/kit_ambienti.glb (grezzo: blender/kit_ambienti_raw.glb) e l'occlusione precalcolata
+# blender/bake/kit_ao.npy -> models/env/kit_ambienti_ao.webp (vedi in fondo).
+import bpy, sys, os, math, random
+bpy.ops.wm.read_factory_settings(use_empty=True)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from kit_lib import *
+from mathutils import Vector, Matrix, noise
+
+ARGS = sys.argv
+def arg(n, d): return int(ARGS[ARGS.index(n) + 1]) if n in ARGS else d
+BAKE, RES, SAMPLES = '--bake' in ARGS, arg('--res', 2048), arg('--samples', 48)
+random.seed(11)
+KIT = bpy.data.collections.new('Kit'); scn.collection.children.link(KIT)
+VAR = bpy.data.collections.new('Varianti'); scn.collection.children.link(VAR)
+Z = Vector((0, 0, 1))
+
+# =============================================================== PEZZI DEL KIT
+win_hole = [(-WIN[2] / 2, WIN[2] / 2, WIN[0], WIN[1])]
+door_hole = [(-DOOR_W / 2, DOOR_W / 2, 0, DOOR_H)]
+
+def shell(nx, ny, front, back=(), left=(), right=(), H=WH, heights=None):
+    """Muri di una casa da moduli di 0,8 m: nx x ny moduli interni.
+    front/back/left/right: dizionari {indice_modulo: 'porta'|'finestra'}; la porta occupa 3 moduli.
+    heights: funzione (lato, indice) -> altezza, per muri in costruzione."""
+    W = Part(); IX, IY = nx * UNIT / 2, ny * UNIT / 2; OX, OY = IX + T, IY + T
+    def run(n, spec, start, d, off, rot, side):
+        i = 0; pos = start
+        while i < n:
+            kind = spec.get(i) if isinstance(spec, dict) else None
+            L = 2.4 if kind == 'porta' else UNIT
+            h = heights(side, i) if heights else H
+            holes = door_hole if kind == 'porta' else win_hole if kind == 'finestra' and h > WIN[1] + .2 else ()
+            merge(W, wall_piece(L, holes, H=h), Matrix.Translation(pos + d * (L / 2) + off) @ Matrix.Rotation(rot, 4, 'Z'))
+            pos = pos + d * L; i += 3 if kind == 'porta' else 1
+    X_, Y_ = Vector((1, 0, 0)), Vector((0, 1, 0))
+    run(nx, dict(front), Vector((-IX, 0, 0)), X_, Vector((0, -OY + T / 2, 0)), 0, 'f')
+    run(nx, dict(back), Vector((-IX, 0, 0)), X_, Vector((0, OY - T / 2, 0)), 0, 'b')
+    run(ny, dict(left), Vector((0, -IY, 0)), Y_, Vector((-OX + T / 2, 0, 0)), math.pi / 2, 'l')
+    run(ny, dict(right), Vector((0, -IY, 0)), Y_, Vector((OX - T / 2, 0, 0)), math.pi / 2, 'r')
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            h = heights('c', (sx, sy)) if heights else H
+            merge(W, corner_piece(['+x' if sx < 0 else '-x', '+y' if sy < 0 else '-y'], H=h), Matrix.Translation((sx * (OX - T / 2), sy * (OY - T / 2), 0)))
+    roughen(W)
+    # le case del villaggio restano chiuse: le facce interne non si vedono e si tolgono
+    dead = [f for f in W.bm.faces if abs(f.normal.z) < .5 and abs(f.calc_center_median().x) < IX + .01 and abs(f.calc_center_median().y) < IY + .01]
+    if heights is None: bmesh.ops.delete(W.bm, geom=dead, context='FACES')
+    for v in W.bm.verts:
+        if v.co.z > H - .01 and heights is None: v.co.z -= .03 + .03 * max(0, noise.noise(v.co * 1.3))
+    return W, IX, IY, OX, OY
+
+def roof(P, IX, IY, OY, nbeam=None, seed=0):
+    """Tetto di tronchi di palma con le teste sporgenti e strato di fango; parapetto = sommita' dei muri."""
+    n = nbeam or max(4, round(2 * IX / .72))
+    for i in range(n + 1):
+        x = lerp(-IX + .3, IX - .3, i / n)
+        log(P, 'palma', (x, -OY - .2 - .06 * random.random(), BEAM_Z), (x, OY + .2 + .06 * random.random(), BEAM_Z), .1, .09, seed=seed + i, wob=.025, rings=6, seg=8)
+    cell_box(P, 'intonaco_fango', -IX, IX, -IY, IY, BEAM_Z + .1, SLAB1, skip={'-z', '-x', '+x', '-y', '+y'}, d=.8)
+    log(P, 'legno', (IX - .6, -OY + .1, SLAB1 + .02), (IX - .6, -OY - .45, SLAB1 - .03), .05, .045, seg=6, rings=2, wob=0)   # grondaia
+
+def door_frame(P, x, OY, leaf=True):
+    """Soglia, due stipiti e architrave (Esodo 12:7, 22) con battente chiuso."""
+    fy = -OY - .015
+    box(P, 'pietra', (x, -OY + .2, .03), (DOOR_W + .1, .46, .06))
+    for s in (-1, 1):
+        px = x + s * (DOOR_W / 2 - POST / 2 + .005)
+        cell_box(P, 'legno', px - POST / 2, px + POST / 2, fy, fy + .27, .06, DOOR_H - .01, d=.4)
+    cell_box(P, 'legno', x - .9, x + .9, fy, fy + .3, DOOR_H - .01, DOOR_H + .24, d=.4)
+    if leaf:
+        y0 = fy + .27
+        for k in range(4):
+            x0 = x - .55 + k * .275
+            cell_box(P, 'legno', x0 + .004, x0 + .271, y0, y0 + .05, .07, DOOR_H - .08 - .01 * (k % 2), d=.5)
+
+def window_frame(P, cx, cy, rot):
+    M = Matrix.Translation((cx, cy, 0)) @ Matrix.Rotation(rot, 4, 'Z'); tmp = Part()
+    cell_box(tmp, 'legno', -.38, .38, -.21, .21, WIN[1] - .005, WIN[1] + .1, d=.4)
+    for b in (-.12, 0, .12): cell_box(tmp, 'legno', b - .018, b + .018, -.02, .02, WIN[0] - .02, WIN[1] + .02, d=.4)
+    merge(P, tmp, M)
+
+def ladder(P, x, y, out=1, top=WH + .35, seed=0):
+    """Scala a pioli appoggiata al muro (x = faccia del muro, out = verso l'esterno lungo X)."""
+    for s in (-.24, .24):
+        log(P, 'legno', (x + out * .75, y + s, 0), (x + out * .1, y + s, top), .035, .03, seg=6, rings=4, wob=.01, seed=seed)
+    for k in range(1, int(top / .38)):
+        t = k * .38 / top; xx = lerp(x + out * .75, x + out * .1, t); z = lerp(0, top, t)
+        log(P, 'legno', (xx, y - .27, z), (xx, y + .27, z), .018, .018, seg=5, rings=2, wob=0)
+
+def stair(P, x, y0, y1, out=1, top=SLAB1 + .02):
+    """Scala esterna di mattoni crudi lungo un muro laterale: sale da y0 a y1 fino al tetto."""
+    n = max(6, round(top / .24)); w = .85; rise = top / n; run_ = (y1 - y0) / n
+    for k in range(n):
+        ya, yb = y0 + k * run_, y0 + (k + 1) * run_
+        a, b = sorted((ya, yb))
+        cell_box(P, 'mattone', x if out > 0 else x - w, x + w if out > 0 else x, a, b, 0, (k + 1) * rise, skip={'-z'}, d=.4)
+
+def straw_bundles(P, c, n=3, seed=0):
+    for k in range(n):
+        a = Vector(c) + Vector((k * .45 - n * .2, random.uniform(-.1, .1), .16))
+        log(P, 'stuoia', a + Vector((0, -.5, 0)), a + Vector((0, .5, .02)), .15, .13, seg=10, rings=3, wob=.02, tex=1.0, seed=seed + k)
+
+def roof_shade(P, cx, cy, w=2.2, d=1.8, h=1.7, seed=0):
+    """Riparo di rami e foglie di palma sul tetto, per stare all'ombra."""
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            log(P, 'legno', (cx + sx * w / 2, cy + sy * d / 2, SLAB1), (cx + sx * w / 2, cy + sy * d / 2, SLAB1 + h), .04, .035, seg=6, rings=3, wob=.01, seed=seed)
+    for sy in (-1, 1): log(P, 'legno', (cx - w / 2 - .1, cy + sy * d / 2, SLAB1 + h), (cx + w / 2 + .1, cy + sy * d / 2, SLAB1 + h), .035, .035, seg=6, rings=2, wob=0)
+    for k in range(9):
+        x = cx - w / 2 + k * w / 8
+        log(P, 'spine', (x, cy - d / 2 - .25, SLAB1 + h + .02), (x + random.uniform(-.1, .1), cy + d / 2 + .25, SLAB1 + h + .05), .025, .012, seg=5, rings=3, wob=.03, seed=seed + 10 + k)
+    grid = Part()
+    grid_face(grid, 'stuoia', Vector((0, 0, SLAB1 + h + .06)), Vector((1, 0, 0)), Vector((0, 1, 0)), splits(cx - w / 2, cx + w / 2, .6), splits(cy - d / 2, cy + d / 2, .6))
+    grid_face(grid, 'stuoia', Vector((0, 0, SLAB1 + h + .055)), Vector((1, 0, 0)), Vector((0, 1, 0)), splits(cx - w / 2, cx + w / 2, .6), splits(cy - d / 2, cy + d / 2, .6), True)
+    merge(P, grid)
+
+def tannur(P, x, y):
+    lathe(P, 'argilla', [(.46, 0), (.47, .15), (.43, .38), (.33, .55), (.2, .64), (.16, .66), (.13, .66), (.12, .6)], (x, y, 0), seg=16, tex=.8)
+
+def jar(P, x, y, s=1.0):
+    prof = [(0, 0), (.09, .01), (.18, .12), (.22, .32), (.2, .5), (.13, .6), (.085, .64), (.09, .7), (.1, .72), (.085, .72)]
+    lathe(P, 'argilla', [(r * s, z * s) for r, z in prof], (x, y, 0), seg=14, tex=.8)
+
+# ---------------------------------------------------------------- tenda di pelo di capra
+def tent(W_, D_, H_, poles=3, seed=0):
+    """Tenda nera di pelo di capra: colmo su tre pali, falde che scendono ai lati con funi e picchetti,
+    parete posteriore chiusa, davanti aperta (verso -Y)."""
+    P = Part(); nx, ny = 14, 10
+    xs = [lerp(-W_ / 2, W_ / 2, i / nx) for i in range(nx + 1)]
+    ys = [lerp(-D_ / 2, D_ / 2, j / ny) for j in range(ny + 1)]
+    px = [lerp(-W_ / 2 + .4, W_ / 2 - .4, k / (poles - 1)) for k in range(poles)]
+    eave = H_ * .5
+    def h(x, y):
+        # colmo che si abbassa tra un palo e l'altro; falde a catenaria verso le gronde
+        dpole = min(abs(x - p) for p in px); ridge = H_ - .18 * min(1, dpole / ((W_ - .8) / (poles - 1) / 2)) ** 1.5
+        t = abs(y) / (D_ / 2); z = lerp(ridge, eave, t ** 1.25) - .12 * math.sin(math.pi * t)
+        if abs(x) > W_ / 2 - .3: z -= .25 * (abs(x) - (W_ / 2 - .3)) / .3
+        return z + .03 * noise.noise(Vector((x * 1.3, y * 1.3, seed)))
+    V = [[Vector((x, y, h(x, y))) for y in ys] for x in xs]
+    for i in range(nx):
+        for j in range(ny):
+            q = [V[i][j], V[i + 1][j], V[i + 1][j + 1], V[i][j + 1]]
+            uv = [(xs[i] / 1.6, -ys[j] / 1.6), (xs[i + 1] / 1.6, -ys[j] / 1.6), (xs[i + 1] / 1.6, -ys[j + 1] / 1.6), (xs[i] / 1.6, -ys[j + 1] / 1.6)]
+            P.face(q, 'pelo_capra', uv); P.face(q[::-1], 'pelo_capra', uv[::-1])
+    # parete posteriore (lato +Y) e fianchi parziali fino a terra
+    for i in range(nx):
+        a, b = V[i][ny], V[i + 1][ny]
+        q = [Vector((a.x, a.y + .05, .02)), Vector((b.x, b.y + .05, .02)), b, a]
+        uv = [(a.x / 1.6, 0), (b.x / 1.6, 0), (b.x / 1.6, -b.z / 1.6), (a.x / 1.6, -a.z / 1.6)]
+        P.face(q, 'pelo_capra', uv); P.face(q[::-1], 'pelo_capra', uv[::-1])
+    for i0, s in ((0, -1), (nx, 1)):
+        for j in range(ny // 2, ny):
+            a, b = V[i0][j], V[i0][j + 1]
+            q = [Vector((a.x + s * .05, a.y, .02)), Vector((b.x + s * .05, b.y, .02)), b, a]
+            uv = [(a.y / 1.6, 0), (b.y / 1.6, 0), (b.y / 1.6, -b.z / 1.6), (a.y / 1.6, -a.z / 1.6)]
+            P.face(q, 'pelo_capra', uv); P.face(q[::-1], 'pelo_capra', uv[::-1])
+    for p in px: log(P, 'legno', (p, 0, 0), (p, 0, H_ - .02), .035, .03, seg=6, rings=3, wob=.01, seed=seed)
+    for p in px[::max(1, poles - 1)] + [0]:
+        for s in (-1, 1):   # pali corti delle gronde davanti e funi ai picchetti
+            e = Vector((p, s * D_ / 2, eave - .05))
+            if s < 0: log(P, 'legno', (p, s * D_ / 2, 0), tuple(e), .025, .022, seg=5, rings=2, wob=0)
+            peg = Vector((p * 1.08, s * (D_ / 2 + 1.0), 0))
+            log(P, 'corda', tuple(e), tuple(peg + Vector((0, 0, .1))), .008, .008, seg=4, rings=1, wob=0)
+            log(P, 'legno', tuple(peg), tuple(peg + Vector((0, 0, .2))), .02, .015, seg=4, rings=1, wob=0)
+    # stuoia a terra e qualche oggetto: giara e sacchi
+    grid_face(P, 'stuoia', Vector((0, 0, .02)), Vector((1, 0, 0)), Vector((0, 1, 0)), splits(-W_ / 2 + .4, W_ / 2 - .4, .6), splits(-D_ / 2 + .3, D_ / 2 - .4, .6))
+    jar(P, W_ / 2 - .5, D_ / 2 - .5, .8)
+    for k in range(2): rock(P, 'lana', (-W_ / 2 + .7 + k * .5, D_ / 2 - .45, .18), (.22, .18, .17), seed + k, sub=1)
+    return P
+
+# ---------------------------------------------------------------- recinto di pietre a secco e rami spinosi
+def pen(x0, x1, y0, y1, gate=(None, 1.4), seed=0):
+    """Muretto basso di pietre con rami di acacia spinosa sopra; gate = (x del varco sul lato -Y, larghezza)."""
+    P = Part(); hgt, th = .75, .5
+    sides = [((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))]
+    for k, (a, b) in enumerate(sides):
+        a, b = Vector((*a, 0)), Vector((*b, 0)); d = (b - a); L = d.length; d.normalize()
+        segs = [(0, L)]
+        if k == 0 and gate[0] is not None:
+            g0 = gate[0] - x0 - gate[1] / 2; segs = [(0, g0), (g0 + gate[1], L)]
+        for s0, s1 in segs:
+            tmp = Part()
+            cell_box(tmp, 'sasso', s0, s1, -th / 2, th / 2, 0, hgt, skip={'-z'}, d=.18)
+            bmesh.ops.remove_doubles(tmp.bm, verts=tmp.bm.verts, dist=1e-4); tmp.bm.normal_update()
+            for v in tmp.bm.verts:
+                p = v.co; n = v.normal.copy()
+                bump = .07 * noise.noise(p * 4.5 + Vector((seed, k, 0))) + .04 * noise.noise(p * 11)
+                v.co = p + n * bump * (1 if p.z > .01 else .3)
+                if p.z > hgt - .01: v.co.z += .08 * noise.noise(p * 2.1)
+                v.co.y *= 1 - .25 * (v.co.z / hgt)     # muretto rastremato verso l'alto
+            rot = math.atan2(d.y, d.x)
+            merge(P, tmp, Matrix.Translation(a) @ Matrix.Rotation(rot, 4, 'Z'))
+            # rami spinosi sopra
+            for t in range(int((s1 - s0) / .35)):
+                u = s0 + (t + random.random()) * .35
+                p0 = a + d * u + Vector((0, 0, hgt + .02))
+                for b_ in range(2):
+                    ang = random.uniform(0, 2 * math.pi); dirv = Vector((math.cos(ang), math.sin(ang), random.uniform(.1, .6))).normalized()
+                    log(P, 'spine', tuple(p0), tuple(p0 + dirv * random.uniform(.35, .7)), .02, .006, seg=4, rings=2, wob=.04, seed=seed + t * 3 + b_)
+    return P
+
+# ---------------------------------------------------------------- impalcatura per il cantiere
+def scaffold(P, x0, x1, y, h, levels=2, seed=0):
+    xs = splits(x0, x1, 1.6)
+    for x in xs:
+        for dy in (0, 1.1):
+            log(P, 'legno', (x, y - dy, 0), (x + random.uniform(-.05, .05), y - dy, h + .4), .05, .04, seg=6, rings=3, wob=.015, seed=seed)
+    for k in range(1, levels + 1):
+        z = h * k / levels
+        for dy in (0, 1.1): log(P, 'legno', (x0 - .1, y - dy, z), (x1 + .1, y - dy, z), .04, .04, seg=6, rings=3, wob=.01)
+        for x in xs: log(P, 'legno', (x, y + .1, z + .05), (x, y - 1.2, z + .05), .035, .035, seg=5, rings=2, wob=0)
+        for j in range(5): cell_box(P, 'legno', x0, x1, y - 1.05 + j * .21, y - 1.05 + j * .21 + .19, z + .09, z + .13, d=.8)
+        for x in xs:   # legature di corda
+            log(P, 'corda', (x - .06, y, z), (x + .06, y, z + .02), .06, .06, seg=6, rings=1, wob=0)
+
+def brick_stack(P, cx, cy, nx=4, ny=3, nz=6):
+    for k in range(nz):
+        for i in range(nx if k % 2 == 0 else ny):
+            for j in range(ny if k % 2 == 0 else nx):
+                if k % 2 == 0: c = (cx + (i - nx / 2) * .37, cy + (j - ny / 2) * .19, .05 + k * .105); s = (.35, .17, .1)
+                else: c = (cx + (j - nx / 2) * .19 * 1.95, cy + (i - ny / 2) * .37 * .52, .05 + k * .105); s = (.17 * 2.1, .35 * .5, .1)
+                box(P, 'mattone', c, s)
+
+# =============================================================== VARIANTI COMPOSTE
+VARIANTS = {}
+def variant(name, parts, footprint, plaster=True):
+    P = Part()
+    for p in parts: merge(P, p)
+    o = finalize(P, name, VAR); o['impronta'] = footprint; VARIANTS[name] = o
+    if not plaster:   # muri appena tirati su: mattoni crudi a vista, senza intonaco
+        for d in o.data.color_attributes['intonaco'].data: d.color = (0, 0, 0, 1)
+    print(f'{name}: {sum(len(p.vertices) - 2 for p in o.data.polygons)} triangoli')
+    return o
+
+def gosen_house(name, nx, ny, door_at, fwin=(), bwin=(), rwin=(), extra=None, seed=0):
+    W, IX, IY, OX, OY = shell(nx, ny, {door_at: 'porta', **{i: 'finestra' for i in fwin}}, {i: 'finestra' for i in bwin}, {}, {i: 'finestra' for i in rwin})
+    R = Part(); roof(R, IX, IY, OY, seed=seed)
+    D = Part(); door_frame(D, -IX + (door_at + 1.5) * UNIT, OY)
+    for i in fwin: window_frame(D, -IX + (i + .5) * UNIT, -OY + T / 2, 0)
+    for i in bwin: window_frame(D, -IX + (i + .5) * UNIT, OY - T / 2, 0)
+    for i in rwin: window_frame(D, OX - T / 2, -IY + (i + .5) * UNIT, math.pi / 2)
+    X = Part()
+    if extra: extra(X, IX, IY, OX, OY)
+    return variant(name, [W, R, D, X], (OX, OY))
+
+# A: casa media, scala a pioli sul fianco destro, fasci di steli sul tetto
+gosen_house('casa_A', 7, 5, 2, bwin=(1, 5), rwin=(2,), seed=0,
+            extra=lambda X, IX, IY, OX, OY: (ladder(X, OX, -.6, 1, seed=3), straw_bundles(X, (-IX + 1.4, .3, SLAB1), 3, 5), jar(X, -IX + .3, -OY - .5)))
+# B: casa lunga con scala esterna di mattoni crudi e riparo di rami sul tetto
+gosen_house('casa_B', 8, 5, 4, fwin=(1,), bwin=(2, 6), seed=20,
+            extra=lambda X, IX, IY, OX, OY: (stair(X, OX, -OY + .2, OY - .3, 1), roof_shade(X, -IX + 1.6, .2, seed=30), straw_bundles(X, (IX - 1.3, -.8, SLAB1), 2, 40)))
+# C: casa piccola, scala a pioli a sinistra e forno davanti
+gosen_house('casa_C', 5, 4, 1, bwin=(2,), seed=50,
+            extra=lambda X, IX, IY, OX, OY: (ladder(X, -OX, .2, -1, seed=7), tannur(X, IX - .2, -OY - 1.0), straw_bundles(X, (.6, .4, SLAB1), 2, 60)))
+variant('tenda_A', [tent(4.4, 3.2, 2.0, 3, seed=1)], (2.3, 2.6))
+variant('tenda_B', [tent(3.2, 2.6, 1.7, 2, seed=2)], (1.8, 2.3))
+variant('recinto', [pen(-4, 4, -2.5, 2.5, gate=(0, 1.6), seed=4)], (4.2, 2.7))
+
+# magazzino della citta'-deposito in costruzione (Esodo 1:11): muri a gradoni, impalcatura, rampa, mattoni accatastati
+def site_h(side, i):
+    if side == 'c': return {(-1, -1): 2.1, (1, -1): 3.6, (-1, 1): 4.0, (1, 1): 3.0}[i]
+    base = {'f': 2.1, 'b': 4.0, 'l': 3.4, 'r': 3.0}[side]
+    step = {'f': .35, 'b': -.18, 'l': .12, 'r': -.1}[side]
+    return max(.6, min(4.4, base + step * (i - 5) + .25 * noise.noise(Vector((i * .7, ord(side), 3)))))
+Ws, IX, IY, OX, OY = shell(12, 7, {4: 'porta'}, {}, {}, {}, heights=site_h)
+S = Part(); merge(S, Ws)
+scaffold(S, -IX + .4, IX - 1.2, OY + 1.25, 3.2, 2, seed=5)
+for k in range(10):   # rampa di terra per portare su i mattoni
+    cell_box(S, 'terra', OX + .1, OX + 1.7, -IY + k * .45, -IY + (k + 1) * .45, 0, .2 + k * .19, skip={'-z'}, d=.45)
+brick_stack(S, -IX + 1.4, -OY - 1.3); brick_stack(S, IX - 1.0, -OY - 1.5, 3, 3, 5); brick_stack(S, OX + 1.0, IY + .6, 4, 2, 7)
+for k in range(3): jar(S, -OX - .6, -IY + k * .55, 1.0)
+variant('cantiere_magazzino', [S], (OX + 1.7, OY + 1.6), plaster=False)
+
+# pezzi del kit da soli, come riferimento per comporre altro in Blender
+kit = [('kit_muro_080', wall_piece(.8)), ('kit_muro_finestra_080', wall_piece(.8, win_hole)), ('kit_muro_porta_240', wall_piece(2.4, door_hole)),
+       ('kit_angolo', corner_piece(()))]
+P = Part(); door_frame(P, 0, .2); kit.append(('kit_porta_architrave_stipiti', P))
+P = Part(); ladder(P, 0, 0); kit.append(('kit_scala_pioli', P))
+P = Part(); stair(P, 0, -1.5, 1.5); kit.append(('kit_scala_esterna', P))
+P = Part(); roof(P, 2.0, 1.6, 2.0); kit.append(('kit_tetto_palma_4x3', P))
+P = Part(); roof_shade(P, 0, 0); kit.append(('kit_riparo_tetto', P))
+for i, (n, p) in enumerate(kit):
+    o = finalize(p, n, KIT); o.location = (-30 + i * 5.5, 40, 0)
+
+# =============================================================== LUCE PRECALCOLATA (occlusione ambientale, 1 atlante)
+# Le varianti si ripetono con rotazioni diverse: si precalcola solo l'occlusione del cielo, che non dipende dal sole.
+names = list(VARIANTS)
+for i, n in enumerate(names): VARIANTS[n].location = ((i % 4) * 30, (i // 4) * 30, 0)
+bpy.ops.object.select_all(action='DESELECT')
+for n in names:
+    o = VARIANTS[n]; o.data.uv_layers.new(name='lightmap'); o.data.uv_layers.active = o.data.uv_layers['lightmap']; o.select_set(True)
+bpy.context.view_layer.objects.active = VARIANTS[names[0]]
+bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+bpy.ops.uv.smart_project(angle_limit=math.radians(50), island_margin=.003, area_weight=0, scale_to_bounds=False)
+bpy.ops.uv.pack_islands(margin=.002, rotate=True)
+bpy.ops.object.mode_set(mode='OBJECT')
+for n in names: VARIANTS[n].data.uv_layers['UVMap'].active_render = True
+
+bpy.ops.mesh.primitive_plane_add(size=200, location=(45, 15, 0)); ground = bpy.context.active_object; ground.name = 'terreno_bake'
+scn.render.engine = 'CYCLES'; scn.cycles.device = 'CPU'; scn.cycles.samples = SAMPLES
+world = bpy.data.worlds.new('cielo'); scn.world = world; world.use_nodes = True
+world.light_settings.distance = 2.0
+out = os.path.join(HERE, 'bake'); os.makedirs(out, exist_ok=True)
+if BAKE:
+    import numpy as np, time
+    im = bpy.data.images.new('kit_ao', RES, RES, float_buffer=True, alpha=False)
+    for m in MATS.values():
+        nt = m.node_tree; nimg = nt.nodes.new('ShaderNodeTexImage'); nimg.name = 'AO'; nimg.image = im
+        u = nt.nodes.new('ShaderNodeUVMap'); u.uv_map = 'lightmap'; nt.links.new(u.outputs['UV'], nimg.inputs['Vector']); nt.nodes.active = nimg
+    bpy.ops.object.select_all(action='DESELECT')
+    for n in names: VARIANTS[n].select_set(True)
+    bpy.context.view_layer.objects.active = VARIANTS[names[0]]
+    t0 = time.time(); bpy.ops.object.bake(type='AO', margin=4, use_clear=True); print('bake AO', round(time.time() - t0), 's')
+    np.save(os.path.join(out, 'kit_ao.npy'), np.array(im.pixels[:], dtype=np.float32).reshape(RES, RES, 4)[::-1, :, 0])
+    for m in MATS.values():
+        nt = m.node_tree
+        for k in [n for n in nt.nodes if n.name == 'AO' or (n.type == 'UVMAP' and n.uv_map == 'lightmap')]: nt.nodes.remove(k)
+
+# =============================================================== EXPORT
+for n in names: VARIANTS[n].location = (0, 0, 0)
+bpy.ops.object.select_all(action='DESELECT')
+for n in names: VARIANTS[n].select_set(True)
+bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, 'kit_ambienti_raw.glb'), use_selection=True, export_format='GLB', export_image_format='NONE',
+                          export_texcoords=True, export_normals=True, export_apply=True, export_yup=True, export_materials='EXPORT',
+                          export_vertex_color='ACTIVE', export_extras=True)
+for i, n in enumerate(names): VARIANTS[n].location = ((i % 4) * 30, (i // 4) * 30, 0)
+ground.hide_viewport = ground.hide_render = True
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, 'kit_ambienti.blend'), relative_remap=True)
+print('fatto')
