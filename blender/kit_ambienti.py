@@ -170,34 +170,51 @@ def tent(W_, D_, H_, poles=3, seed=0):
     return P
 
 # ---------------------------------------------------------------- recinto di pietre a secco e rami spinosi
+def stone(P, c, size, rot, seed, jit=.25):
+    """Pietra grezza: parallelepipedo con spigoli spostati a caso."""
+    t = Part(); sx, sy, sz = size
+    cell_box(t, 'sasso', -sx / 2, sx / 2, -sy / 2, sy / 2, -sz / 2, sz / 2, d=9)
+    bmesh.ops.remove_doubles(t.bm, verts=t.bm.verts, dist=1e-5)
+    r = random.Random(seed)
+    for v in t.bm.verts:
+        v.co = Vector((v.co.x * (1 + r.uniform(-jit, jit)), v.co.y * (1 + r.uniform(-jit, jit)), v.co.z * (1 + r.uniform(-jit * .8, jit * .5))))
+        v.co.z += r.uniform(-.015, .015)
+    merge(P, t, Matrix.Translation(c) @ Matrix.Rotation(rot + r.uniform(-.12, .12), 4, 'Z') @ Matrix.Rotation(r.uniform(-.08, .08), 4, 'X'))
+
 def pen(x0, x1, y0, y1, gate=(None, 1.4), seed=0):
-    """Muretto basso di pietre con rami di acacia spinosa sopra; gate = (x del varco sul lato -Y, larghezza)."""
-    P = Part(); hgt, th = .75, .5
+    """Muretto di pietre a secco (due facce di pietre a corsi sfalsati, riempimento, pietre di coronamento)
+    con rami di acacia spinosa sopra; gate = (x del varco sul lato -Y, larghezza)."""
+    P = Part(); th, course = .55, .17; rnd = random.Random(seed)
     sides = [((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))]
     for k, (a, b) in enumerate(sides):
         a, b = Vector((*a, 0)), Vector((*b, 0)); d = (b - a); L = d.length; d.normalize()
+        rot = math.atan2(d.y, d.x); M = Matrix.Translation(a) @ Matrix.Rotation(rot, 4, 'Z')
         segs = [(0, L)]
         if k == 0 and gate[0] is not None:
             g0 = gate[0] - x0 - gate[1] / 2; segs = [(0, g0), (g0 + gate[1], L)]
         for s0, s1 in segs:
-            tmp = Part()
-            cell_box(tmp, 'sasso', s0, s1, -th / 2, th / 2, 0, hgt, skip={'-z'}, d=.18)
-            bmesh.ops.remove_doubles(tmp.bm, verts=tmp.bm.verts, dist=1e-4); tmp.bm.normal_update()
-            for v in tmp.bm.verts:
-                p = v.co; n = v.normal.copy()
-                bump = .07 * noise.noise(p * 4.5 + Vector((seed, k, 0))) + .04 * noise.noise(p * 11)
-                v.co = p + n * bump * (1 if p.z > .01 else .3)
-                if p.z > hgt - .01: v.co.z += .08 * noise.noise(p * 2.1)
-                v.co.y *= 1 - .25 * (v.co.z / hgt)     # muretto rastremato verso l'alto
-            rot = math.atan2(d.y, d.x)
-            merge(P, tmp, Matrix.Translation(a) @ Matrix.Rotation(rot, 4, 'Z'))
-            # rami spinosi sopra
-            for t in range(int((s1 - s0) / .35)):
-                u = s0 + (t + random.random()) * .35
-                p0 = a + d * u + Vector((0, 0, hgt + .02))
-                for b_ in range(2):
-                    ang = random.uniform(0, 2 * math.pi); dirv = Vector((math.cos(ang), math.sin(ang), random.uniform(.1, .6))).normalized()
-                    log(P, 'spine', tuple(p0), tuple(p0 + dirv * random.uniform(.35, .7)), .02, .006, seg=4, rings=2, wob=.04, seed=seed + t * 3 + b_)
+            loc = Part()
+            # riempimento di pietrame, appena rientrato
+            cell_box(loc, 'sasso', s0 + .05, s1 - .05, -th / 2 + .12, th / 2 - .12, 0, 4 * course - .02, skip={'-z'}, d=.5)
+            for c in range(4):
+                z = c * course + course / 2; w = th / 2 - .04 * c       # muretto rastremato verso l'alto
+                for face in (-1, 1):
+                    u = s0 + (rnd.uniform(.05, .2) if c % 2 else 0)
+                    while u < s1 - .08:
+                        ln = min(rnd.uniform(.22, .42), s1 - u)
+                        stone(loc, Vector((u + ln / 2, face * (w - .1), z)), (ln - .02, .22, course * rnd.uniform(.85, 1.05)), 0, rnd.randrange(10 ** 6))
+                        u += ln
+            u = s0   # coronamento di pietre piatte di traverso
+            while u < s1 - .1:
+                ln = min(rnd.uniform(.3, .5), s1 - u)
+                stone(loc, Vector((u + ln / 2, 0, 4 * course + .05)), (ln - .03, th - .14, .11), 0, rnd.randrange(10 ** 6), jit=.18)
+                u += ln
+            merge(P, loc, M)
+            for t in range(int((s1 - s0) / .55)):      # rami spinosi sopra
+                uu = s0 + (t + rnd.random()) * .55
+                p0 = M @ Vector((uu, 0, 4 * course + .1))
+                ang = rnd.uniform(0, 2 * math.pi); dirv = Vector((math.cos(ang), math.sin(ang), rnd.uniform(.15, .6))).normalized()
+                log(P, 'spine', tuple(p0), tuple(p0 + dirv * rnd.uniform(.4, .75)), .02, .006, seg=4, rings=2, wob=.05, seed=seed + t * 3 + k)
     return P
 
 # ---------------------------------------------------------------- impalcatura per il cantiere

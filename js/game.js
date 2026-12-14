@@ -831,14 +831,40 @@ const moses2 = person({ robe: '#8a6b4a', mantle: '#4a3a2a', head: '#d9cdb4', bea
 person({ man: false, robe: '#7a4f6a', scarf: '#e2d6bc', pose: 'none', h: 1.6, model: 'miriam', h: 1.58, name: 'Miriam', info: 'Miriam, sorella di Aronne, guidò le donne nel canto dopo l’attraversamento (Esodo 15:20, 21).', x: 124, z: 6.5, ry: 2.4 });
 const raiseArm = moses2.userData.raiseArm;
 
+// pecore e capre del recinto: pascolano spostandosi piano, sempre dentro il muretto
+function penWander(animals, dt, t) {
+  const list = animals.recs.filter(a => a.pen);
+  for (const a of list) {
+    const [xa, xb, za, zb] = a.pen;
+    if (a.wait === undefined) { a.wait = Math.random() * 6; a.tx = a.x; a.tz = a.z; }
+    const dx = a.tx - a.x, dz = a.tz - a.z, dist = Math.hypot(dx, dz);
+    if (dist < .15) {
+      a.walk = false; a.graze = true; a.wait -= dt;
+      if (a.wait <= 0) { a.tx = xa + Math.random() * (xb - xa); a.tz = za + Math.random() * (zb - za); a.wait = 4 + Math.random() * 9; }
+    } else {
+      const want = Math.atan2(dx, dz); let dy = want - a.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      a.yaw += dy * Math.min(1, dt * 2.5); a.graze = false; a.walk = true;
+      const sp = (a.k === 'capra' ? .45 : .32) * Math.max(0, Math.cos(dy));
+      a.x += Math.sin(a.yaw) * sp * dt; a.z += Math.cos(a.yaw) * sp * dt;
+    }
+    for (const b of list) if (b !== a) {            // non si sovrappongono
+      const ex = a.x - b.x, ez = a.z - b.z, dd = Math.hypot(ex, ez);
+      if (dd > 0 && dd < .75) { const k = (.75 - dd) * .5; a.x += ex / dd * k; a.z += ez / dd * k; }
+    }
+    a.x = Math.min(xb, Math.max(xa, a.x)); a.z = Math.min(zb, Math.max(za, a.z));   // il muretto li trattiene
+    animals.setInst(a, t);
+  }
+}
 /* ---------- animali (modelli realistici, caricati in modo asincrono) ---------- */
 let animals = null;
 const ANIM = [];
 {
   const r = rng(81), add = (k, x, z, yaw = r() * 6, extra = {}) => ANIM.push({ k, x, z, yaw, graze: r() < .5, ...extra });
   // recinto: pecore e capre
-  for (let i = 0; i < 7; i++) add('pecora', -1.2 + r() * 6.4, -10.9 + r() * 3.8);
-  for (let i = 0; i < 3; i++) add('capra', -1.2 + r() * 6.4, -10.9 + r() * 3.8);
+  // dentro il muretto (interno x -1,75..5,75, z -11,25..-6,75), lontano dal varco e dalla mangiatoia
+  const PEN = [-1.3, 5.3, -10.8, -7.6];
+  for (let i = 0; i < 7; i++) add('pecora', PEN[0] + r() * (PEN[1] - PEN[0]), PEN[2] + r() * (PEN[3] - PEN[2]), undefined, { pen: PEN });
+  for (let i = 0; i < 3; i++) add('capra', PEN[0] + r() * (PEN[1] - PEN[0]), PEN[2] + r() * (PEN[3] - PEN[2]), undefined, { pen: PEN });
   // l'agnello custodito dal 10° al 14° giorno, legato accanto alla casa (Esodo 12:3-6)
   add('agnello', 23.2, 4.2, -1.2, { graze: true });
   // buoi e asini nel villaggio, cavalli presso il palazzo, un asino al cantiere
@@ -861,7 +887,7 @@ const ANIM = [];
       add(k, lead.x0 + (r() - .5) * 3, lead.z0 + fam.side * (2 + r() * 2), Math.PI / 2, { cross: true, lane: fam.lane + (r() - .5) * 2.2, delay: fam.delay + back / fam.sp, sp: fam.sp });
     }
   });
-  for (const a of ANIM) if (!a.cross) { const s = a.k === 'cammello' || a.k === 'bue' || a.k === 'cavallo' ? .9 : .5; col(a.x - s, a.x + s, a.z - s, a.z + s); }
+  for (const a of ANIM) if (!a.cross && !a.pen) { const s = a.k === 'cammello' || a.k === 'bue' || a.k === 'cavallo' ? .9 : .5; col(a.x - s, a.x + s, a.z - s, a.z + s); }
 }
 
 /* ---------- nomi dei luoghi ---------- */
@@ -1390,7 +1416,8 @@ function loop() {
   }
   for (const s of stations) if (s.beam.visible) { s.beam.material.opacity = .18 + Math.sin(t * 3) * .08; s.spr.position.y = 2.45 + Math.sin(t * 2) * .08; }
   animatePeople(people, t);
-  if (animals && !finale) for (const a of animals.recs) if (a.graze || a.jump > 0) { if (a.jump > 0) a.jump = Math.max(0, a.jump - dt * 1.7); animals.setInst(a, t); }
+  if (animals && !finale) penWander(animals, dt, t);
+  if (animals && !finale) for (const a of animals.recs) if (!a.pen && (a.graze || a.jump > 0)) { if (a.jump > 0) a.jump = Math.max(0, a.jump - dt * 1.7); animals.setInst(a, t); }
   for (const m of crowdMeshes) m.visible = !!(finale || solvedHas(8));
   for (const p of people) p.visible = !!finale || Math.hypot(p.position.x - camera.position.x, p.position.z - camera.position.z) < 110;
   if (animals) for (const m of animals.meshes) if (m.userData.list[0].cross) m.visible = !!(finale || solvedHas(8));
