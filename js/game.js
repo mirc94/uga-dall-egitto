@@ -3,6 +3,7 @@ import { addWind, rng, shared, texLoader, makeSky, makeGround, makeNile, makeSea
 import { makePerson, fabricTexture, lathe, animatePeople } from './people.js';
 import { loadAnimals, placeAnimals } from './animals.js';
 import { createPost, createPillar, createDust } from './fx.js';
+import { REGIA } from './regia.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
@@ -1003,10 +1004,39 @@ function stepWalk(dt) {
     else if (!blocked(P.x, nz)) P.z = nz;
     else blockedToast(nx, nz);
   }
-  if (before !== zoneName()) updateWhere();
+  if (before !== zoneName()) { updateWhere(); startIntro(zoneName()); }
   const bob = (f || s) ? Math.sin(performance.now() / 160) * .025 : 0;
   camera.position.set(P.x, heightAt(P.x, P.z) + 1.68 + bob, P.z);
   camera.rotation.set(P.pitch, P.yaw, 0, 'YXZ');
+}
+/* ---------- regia degli ingressi: la prima volta in ogni zona, un'inquadratura pianificata in Blender (blender/regia_zone.py) ---------- */
+let intro = null;
+const ZONE_ID = { 'Il cantiere di Ràmses': 'ramses', 'Il paese di Gosen': 'gosen', 'Succòt': 'succot', 'Ètham, ai margini del deserto': 'etham', 'Piairòt, presso il mare': 'piairot' };
+function startIntro(zone) {
+  const sh = REGIA.find(r => r.id === ZONE_ID[zone]); state.seen = state.seen || [];
+  if (!sh || state.seen.includes(sh.id) || finale) return;
+  state.seen.push(sh.id); save();
+  const eye = new THREE.Vector3(P.x, heightAt(P.x, P.z) + 1.68, P.z);
+  const [ap, al] = sh.a, dir = new THREE.Vector3(al[0] - ap[0], al[1] - ap[1], al[2] - ap[2]).normalize();
+  intro = { sh, t: 0, eye, look: eye.clone().addScaledVector(dir, 12), yaw: Math.atan2(-dir.x, -dir.z), pitch: Math.asin(dir.y) };
+  for (const id of ['hud', 'where', 'pad', 'cross', 'prompt']) $(id).style.display = 'none';
+  document.body.classList.add('cine'); $('bSkip').textContent = 'Salta ▶▶';
+}
+function stepIntro(dt) {
+  const I = intro; I.t += dt;
+  if (!I.capped && I.t > .4) { I.capped = true; cap(`<b>${I.sh.zona}</b><br>${I.sh.riga}`, I.sh.rif, 60000); }   // la didascalia segue il tempo della scena
+  const k = Math.min(1, I.t / I.sh.durata), e = k * k * (3 - 2 * k);
+  const p0 = new THREE.Vector3(...I.sh.da[0]), l0 = new THREE.Vector3(...I.sh.da[1]);
+  const mid = p0.clone().add(I.eye).multiplyScalar(.5); mid.y += Math.max(0, p0.y - I.eye.y) * .25;   // arco morbido verso gli occhi del giocatore
+  const p = p0.clone().multiplyScalar((1 - e) ** 2).addScaledVector(mid, 2 * (1 - e) * e).addScaledVector(I.eye, e * e);
+  const kl = Math.min(1, k * 1.15), el = kl * kl * (3 - 2 * kl);
+  camera.position.copy(p); camera.lookAt(l0.lerp(I.look, el));
+  if (k >= 1) endIntro();
+}
+function endIntro() {
+  if (!intro) return; P.yaw = intro.yaw; P.pitch = intro.pitch; intro = null;
+  document.body.classList.remove('cine'); $('caption').classList.remove('show');
+  $('hud').style.display = 'flex'; $('where').style.display = 'block'; $('pad').style.display = 'block'; $('cross').style.display = 'block';
 }
 function zoneName() {
   if (inHouse()) return 'Gosen · in casa';
@@ -1019,6 +1049,7 @@ function zoneName() {
 function updateWhere() { $('where').innerHTML = `Ti trovi: <b>${zoneName()}</b>`; }
 
 addEventListener('keydown', e => {
+  if (intro && ['Escape', 'Enter', ' '].includes(e.key)) { e.preventDefault(); endIntro(); return; }
   const tg = e.target.tagName;
   if (e.key === 'Escape') { closeTopOverlay(); return; }
   if (tg === 'INPUT' || tg === 'TEXTAREA' || anyOverlay()) return;
@@ -1281,6 +1312,7 @@ function startGame(resume) {
   if (solvedHas(7)) doorPivot.rotation.y = 1.6;
   applyPhase(phaseNow(), 1);
   updateWhere(); updateTimer(); audioInit();
+  if (!resume) state.seen = []; startIntro(zoneName());
   toast(state.solved.length ? `Bentornato${state.name ? ', ' + state.name : ''}! Prossimo enigma: ${nextN()}.` : `Benvenuto${state.name ? ', ' + state.name : ''}! Cerca la colonna di luce dell’enigma 1, accanto alla stele davanti a te.`, 5000);
 }
 $('bStart').addEventListener('click', () => startGame(null));
@@ -1361,7 +1393,7 @@ function stepFinale(dt) {
   }
 }
 $('bLook').addEventListener('click', () => closeOv('ovEnd'));
-$('bSkip').addEventListener('click', () => { if (!finale || finale.ended) return; voiceStop(); finale.capI = CAPS.length; finale.t = Math.max(finale.t, 35.9); });
+$('bSkip').addEventListener('click', () => { if (intro) return endIntro(); if (!finale || finale.ended) return; voiceStop(); finale.capI = CAPS.length; finale.t = Math.max(finale.t, 35.9); });
 function stepWind(dt) {
   if (wind.material.opacity <= 0) return;
   const a = windGeo.attributes.position.array;
@@ -1383,6 +1415,7 @@ function loop() {
   const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime;
   shared.uTime.value = t;
   if (finale) stepFinale(dt);
+  else if (running && intro) stepIntro(dt);
   else if (running) {
     stepWalk(dt); state.elapsed += dt;
     if ((t * 4 | 0) !== nearCheckT) { nearCheckT = t * 4 | 0; checkNear(); updateTimer(); if (++saveT % 20 === 0) save(); }
