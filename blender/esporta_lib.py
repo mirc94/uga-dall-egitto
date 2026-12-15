@@ -124,19 +124,19 @@ def riassunto(objs, extra=None):
         elif o.type == 'ARMATURE':
             R['ossa'] = len(o.data.bones)
     for a in bpy.data.actions:
-        if a.users or a.use_fake_user:
+        if a.users or a.use_fake_user:   # anche le clip delle forme
             r = a.frame_range; R['clip'][a.name] = round((r[1] - r[0]) / bpy.context.scene.render.fps, 3)
     if extra: R.update(extra)
     return R
 
 
-def esporta(percorso, objs, *, texture='NONE', qualita=86, pelli=False, colori='ACTIVE', extras=True,
-            altezza=None, extra=None, applica=None):
+def esporta(percorso, objs, *, texture='NONE', qualita=86, pelli=False, animazioni=False, colori='ACTIVE', extras=True,
+            altezza=None, extra=None, applica=None, massimo=400.0):
     """Esporta gli oggetti (con i figli) in un GLB con le impostazioni comuni e scrive il riassunto accanto.
     texture: 'NONE' (le fornisce il gioco) o 'WEBP' (dentro il file). pelli: scheletro e clip.
     altezza: intervallo atteso in metri per i personaggi."""
     t0 = time.time()
-    controlla_scena(); controlla_nomi(objs); controlla_misure(objs, altezza=altezza)
+    controlla_scena(); controlla_nomi(objs); controlla_misure(objs, massimo=massimo, altezza=altezza)
     for x in bpy.context.view_layer.objects: x.select_set(False)
     for o in _tutti(objs):
         if o.name in bpy.context.view_layer.objects: o.select_set(True)
@@ -145,9 +145,9 @@ def esporta(percorso, objs, *, texture='NONE', qualita=86, pelli=False, colori='
                 export_materials='EXPORT', export_extras=extras, export_vertex_color=colori)
     if texture == 'NONE': opts['export_image_format'] = 'NONE'
     else: opts.update(export_image_format=texture, export_image_quality=qualita)
-    if pelli:
-        opts.update(export_skins=True, export_animations=True, export_animation_mode='ACTIONS', export_force_sampling=True,
-                    export_frame_step=1, export_def_bones=False)
+    if pelli or animazioni:      # scheletri e clip; animazioni: anche le forme (shape key) animate
+        opts.update(export_skins=pelli, export_animations=True, export_animation_mode='ACTIONS', export_force_sampling=True,
+                    export_frame_step=1, export_def_bones=False, export_morph=True, export_morph_normal=True)
     else: opts.update(export_animations=False, export_skins=False)
     bpy.ops.export_scene.gltf(**opts)
     R = riassunto(objs, extra); R['file'] = os.path.basename(percorso); R['kB'] = os.path.getsize(percorso) // 1024

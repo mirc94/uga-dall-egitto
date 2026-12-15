@@ -48,6 +48,24 @@
    "models/env/kit_ambienti_ao.webp"
   ]
  },
+ "mare_diviso": {
+  "sorgente": "blender/mare_diviso.py",
+  "aggiornato": "2026-12-15 12:37",
+  "file": "models/env/mare_diviso.glb",
+  "kB": 398,
+  "kB_grezzo": 1901,
+  "triangoli_per_lod": [
+   38240
+  ],
+  "clip": {
+   "apertura": 10
+  },
+  "avvisi": [],
+  "uscite": [
+   "tex/mare_flusso.webp",
+   "tex/schiuma.webp"
+  ]
+ },
  "personaggio:aronne": {
   "sorgente": "blender/scheletro.py",
   "aggiornato": "2026-12-15 11:58",

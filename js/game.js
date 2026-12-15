@@ -376,6 +376,7 @@ const GROUND = makeGround(scene, T); GROUND.name = 'TERRENO';
 const tickNile = makeNile(scene, T);
 col(NILE.x0, NILE.x1, NILE.z0 + .3, NILE.z1 - .3);
 const SEA = makeSea(scene, T, SKY.sunDir);
+gltfL.loadAsync('models/env/mare_diviso.glb').then(g => SEA.useModel(g)).catch(e => console.warn('pareti del mare: restano quelle del codice', e));
 makeMountains(scene, T);
 
 /* ---------- vegetazione ---------- */

@@ -64,6 +64,9 @@ voce('casa_israelita', comando=[PY, B('casa_israelita.py')], bake=['--bake'], do
      dipende=[B('casa_israelita.py'), B('kit_lib.py'), B('lightmap_post.py')],
      grezzo=B('casa_israelita_raw.glb'), finale=R('models', 'env', 'casa_israelita.glb'),
      uscite=[R('models', 'env', 'casa_israelita_giorno.webp'), R('models', 'env', 'casa_israelita_notte.webp'), R('js', 'luce_casa.js')], minuti=1, minuti_bake=25)
+voce('mare_diviso', comando=[PY, B('mare_diviso.py')], dipende=[B('mare_diviso.py')], grezzo=B('mare_diviso_raw.glb'),
+     finale=R('models', 'env', 'mare_diviso.glb'), uscite=[R('tex', 'mare_flusso.webp'), R('tex', 'schiuma.webp')], minuti=1,
+     comprimi=['--quantize-position', '16', '--quantize-texcoord', '16'])   # 1400 m: con 14 bit i vertici si sposterebbero di 8 cm
 voce('statico', comando=lambda: [PY, B('luce_cotta.py'), A.luce], richiede='luce', ingressi=lambda: [os.path.join(A.luce, 'bake_statico.glb'), os.path.join(A.luce, 'bake_occlusori.glb')],
      dipende=[B('luce_cotta.py')], grezzo=B('statico_raw.glb'), finale=R('models', 'env', 'statico.glb'),
      uscite=[R('models', 'env', 'statico_ao.webp'), R('models', 'env', 'terreno_ao.webp')], minuti=15)
@@ -125,9 +128,9 @@ def gltf_transform():
     raise RuntimeError('gltf-transform non trovato: cd blender/strumenti && npm install')
 
 
-def comprimi(grezzo, finale):
+def comprimi(grezzo, finale, extra=()):
     os.makedirs(os.path.dirname(finale), exist_ok=True)
-    r = subprocess.run([gltf_transform(), 'meshopt', grezzo, finale, '--level', 'medium'], capture_output=True, text=True)
+    r = subprocess.run([gltf_transform(), 'meshopt', grezzo, finale, '--level', 'medium', *extra], capture_output=True, text=True)
     if r.returncode: raise RuntimeError('compressione: ' + (r.stderr or r.stdout).strip()[-400:])
 
 
@@ -194,7 +197,7 @@ for v, s, _ in piano:
     if v.get('dopo'): v['dopo']()
     voce_cat = dict(sorgente=os.path.relpath(cmd(v)[1], REPO), aggiornato=time.strftime('%Y-%m-%d %H:%M'))
     if 'finale' in v:
-        comprimi(v['grezzo'], v['finale'])
+        comprimi(v['grezzo'], v['finale'], v.get('comprimi', ()))
         err, g, f, info = verifica(v)
         if err:
             for e in err: print('!! ' + e)

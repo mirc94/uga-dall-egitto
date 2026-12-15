@@ -47,3 +47,15 @@ Cose da sapere
  - La cache (blender/esporta_cache.json) e i file grezzi (*_raw.glb) restano sul computer, non su GitHub.
  - La casa: dopo --bake il massimo della luce cotta va da solo in js/luce_casa.js (prima si copiava a mano).
  - Per aggiungere un modello: uno script che finisce con esporta(...) e una riga voce(...) in esporta.py.
+ - Modelli molto estesi (il mare, 1400 m): la voce puo' chiedere piu' precisione alla compressione, per esempio
+   comprimi=['--quantize-position', '16']; senza, il controllo dell'ingombro ferma l'export (con 14 bit i vertici
+   del mare si sposterebbero di 8 cm).
+ - Forme animate (shape key): esporta(..., animazioni=True) porta nel GLB le forme e le loro clip.
+
+Le pareti del Mar Rosso (mare_diviso.py)
+ - Una parete a griglia (240 x 81 punti), specchiata dal gioco per l'altra; tre forme: mare chiuso, acqua che si
+   ammucchia (varco di 7 m), parete aperta di 15 m con rigonfiamenti, labbro, cresta e testata in pendio verso
+   la riva. La clip «apertura» (10 s) e' la curva del finale fra 8 e 18 s: il gioco la legge all'istante giusto.
+ - tex/mare_flusso.webp: schiuma e direzione di scorrimento calcolate sulla parete aperta (gravita' proiettata
+   sulla superficie, 5200 scie che scendono dalla cresta, ribollio al piede, orlo dietro la cresta).
+ - tex/schiuma.webp: trama di bolle ripetibile che il gioco fa scorrere lungo il flusso.

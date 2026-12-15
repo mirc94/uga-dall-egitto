@@ -367,7 +367,91 @@ export function makeSea(scene, T, sunDir) {
     }
   }
   part(0, .22, 0);
-  return { water, part, wallMat, n2, setDry: k => { uDry.value = k; }, tick: (t, dt) => { water.material.uniforms.time.value += dt * .5; n2.offset.y = t * .22; n2.offset.x = t * .01; } };
+  // pareti modellate in Blender (blender/mare_diviso.py): forme chiuso / meta' / aperto e clip «apertura» di 10 s,
+  // con la schiuma che scorre lungo i flussi calcolati in anticipo (tex/mare_flusso.webp)
+  let model = null, model_n3 = null;
+  function useModel(g) {
+    const src = g.scene.getObjectByName('mare_parete'); if (!src) return;
+    // il glTF capovolge la v delle UV di Blender: con flipY la riga 0 della texture (il piede) torna al piede
+    const flow = T('tex/mare_flusso.webp'); flow.wrapS = flow.wrapT = THREE.ClampToEdgeWrapping;
+    const bub = T('tex/schiuma.webp');
+    // increspature della normal map in metri (la prima UV e' 1 unita' ogni 6 m): onde di circa 4 m che scorrono verso il basso
+    const n3 = wn.clone(); n3.wrapS = n3.wrapT = THREE.RepeatWrapping; n3.repeat.set(1.5, 1.5); n3.needsUpdate = true; model_n3 = n3;
+    const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .1, metalness: 0, normalMap: n3, normalScale: new THREE.Vector2(.7, .7), envMapIntensity: .7 });
+    const uOpen = { value: 0 }, uInvS = { value: 1 / src.scale.x };
+    mat.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, { uTime: shared.uTime, uTop: uTop, uOpen, uInvS: uInvS, tFlow: { value: flow }, tBub: { value: bub } });
+      sh.vertexShader = 'uniform float uTime; uniform float uOpen; uniform float uInvS; varying vec3 vWP; varying vec2 vU0; varying vec2 vU1;\nattribute vec2 uv1;\n' + NOISE + sh.vertexShader
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vU0 = uv; vU1 = uv1;
+          float gy = 1.0 - uv1.y;   // riga del profilo come in Blender: 0 al piede, 1 al mare aperto
+          // increspature che scendono lungo la parete e tremito della cresta, in tempo reale sopra la forma modellata
+          float face = 1.0 - smoothstep(.50, .53, gy), crestZ = smoothstep(.50, .54, gy) * (1.0 - smoothstep(.60, .66, gy));
+          vec4 wq0 = modelMatrix * vec4(transformed, 1.0);
+          float rip = sin(wq0.x * .35 + uTime * 1.7) * .16 + (wn(vec2(wq0.x * .5, uv.y * 9.0 + uTime * 1.4)) - .5) * .4;
+          transformed += objectNormal * (rip * face * smoothstep(.05, .2, gy) + (wf(vec2(wq0.x * .2, uTime * .7)) - .5) * .7 * crestZ) * uOpen * uInvS;   // metri -> unita' del nodo (la quantizzazione mette una scala nel nodo)`)
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = 'uniform float uTop; uniform float uTime; uniform float uOpen; uniform sampler2D tFlow; uniform sampler2D tBub;\nvarying vec3 vWP; varying vec2 vU0; varying vec2 vU1;\n' + NOISE + sh.fragmentShader
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          vec4 M = texture2D(tFlow, vU1);
+          vec2 fl = (M.gb * 2.0 - 1.0) * vec2(1.0, -1.0);   // verso della v come nel glTF
+          float gy = 1.0 - vU1.y, face = 1.0 - smoothstep(.50, .53, gy), topZ = smoothstep(.60, .66, gy);
+          float hk = clamp(vWP.y / max(uTop, .5), 0.0, 1.0);
+          // profondita': scuro al piede, verde-azzurro traslucido in alto
+          vec3 deep = vec3(.006, .04, .06), mid = vec3(.03, .19, .25), lit = vec3(.13, .46, .50);
+          vec3 wc = mix(deep, mid, smoothstep(0.0, .55, hk)); wc = mix(wc, lit, smoothstep(.55, 1.0, hk));
+          vec2 cp = vec2(vWP.x * .22, vWP.y * .35 + uTime * .5);
+          float ca = abs(sin(cp.x * 3.1 + sin(cp.y * 2.3 + uTime) * 1.5) * sin(cp.y * 2.7 + sin(cp.x * 1.9 - uTime * .7)));
+          wc += vec3(.05, .16, .16) * pow(1.0 - ca, 6.0) * hk * face;
+          // schiuma: densita' e direzione precalcolate; la trama di bolle scorre lungo il flusso (due fasi incrociate)
+          float ph = fract(uTime * .32), ph2 = fract(ph + .5);
+          // due scale di bolle (1,5 m e 0,6 m) mescolate col rumore: niente nido d'ape regolare da vicino
+          vec2 q = vU0 * 4.0, q2 = vU0 * 10.0 + vec2(.53, .17);
+          float b1 = texture2D(tBub, q - fl * ph * 2.4).r, b2 = texture2D(tBub, q + vec2(.37, .21) - fl * ph2 * 2.4).r;
+          float c1 = texture2D(tBub, q2 - fl * ph * 5.0).r, c2 = texture2D(tBub, q2 + vec2(.61, .43) - fl * ph2 * 5.0).r;
+          float wph = abs(2.0 * ph - 1.0);
+          float bub = mix(b1, b2, wph) * .55 + mix(c1, c2, wph) * .45;
+          bub = mix(bub, wf(vU0 * vec2(14.0, 6.0) - fl * uTime * .8), .45);
+          float foam = smoothstep(.12, .9, M.r) * (.3 + .7 * bub) * (.55 + .45 * wn(vec2(vWP.x * .1, vWP.y * .3 + uTime * .6))) * .8;
+          // la cresta si rompe e la superficie fa l'orlo di schiuma solo quando la parete e' quasi formata
+          float upper = smoothstep(.50, .54, gy);
+          foam = clamp(foam * smoothstep(.15, .6, uOpen) * mix(1.0, smoothstep(.72, 1.0, uOpen), upper), 0.0, 1.0);
+          // sopra: la superficie del mare che resta, con la schiuma solo sull'orlo dietro la cresta
+          vec3 seaTop = vec3(.02, .10, .13) + vec3(.03, .06, .06) * wn(vWP.xz * .3 + uTime * .2);
+          wc = mix(wc, seaTop, topZ);
+          diffuseColor.rgb = mix(wc, vec3(.86, .93, .94), foam);`)
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+          material.specularColor *= 1.0 - .7 * topZ;`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          // la superficie dietro la cresta e' mare mosso dal vento: riflette meno del deserto e del cielo
+          roughnessFactor = mix(mix(roughnessFactor, .42, topZ), .75, foam);`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          totalEmissiveRadiance += vec3(.004, .03, .036) * topZ;
+          // luce propria: l'acqua alta e sottile lascia passare il chiarore (si legge anche di notte), la schiuma un poco di piu'
+          totalEmissiveRadiance += vec3(.008, .062, .072) * (.55 + smoothstep(.3, 1.0, hk)) * face + vec3(.07, .078, .08) * foam;`);
+    };
+    model = [1, -1].map(s => {
+      const root = new THREE.Group(), m = src.clone(); m.material = mat; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
+      root.add(m); root.position.set(SEA_X, 0, 0); root.scale.z = s; root.visible = false; scene.add(root);
+      // la clip «apertura» di Blender: le sue curve si leggono direttamente all'istante del finale
+      const clip = g.animations.find(c => c.name === 'apertura'), tr = clip && clip.tracks.find(k => k.name.endsWith('morphTargetInfluences'));
+      return { root, m, it: tr ? tr.createInterpolant() : null };
+    });
+    model.uOpen = uOpen;
+    for (const h of halves) h.m.visible = false;
+  }
+  function partModel(gap, top, t) {
+    if (!model) return part(gap, top, t);
+    part(gap, top, t); for (const h of halves) h.m.visible = false;
+    const parted = gap > .2, ct = THREE.MathUtils.clamp(t - 8, 0, 10);   // la clip copre gli 8-18 s del finale
+    model.uOpen.value = gap / 14;
+    for (const w of model) {
+      w.root.visible = parted;
+      if (w.it) { const v = w.it.evaluate(ct); for (let i = 0; i < w.m.morphTargetInfluences.length; i++) w.m.morphTargetInfluences[i] = v[i]; }
+      else { w.m.morphTargetInfluences[0] = 0; w.m.morphTargetInfluences[1] = gap / 14; }
+    }
+  }
+  return { water, part: partModel, useModel, wallMat, n2, setDry: k => { uDry.value = k; }, tick: (t, dt) => { water.material.uniforms.time.value += dt * .5; n2.offset.y = t * .22; n2.offset.x = t * .01; if (model_n3) { model_n3.offset.y = -t * .09; model_n3.offset.x = t * .004; } } };
 }
 
 /* =====================================================================
