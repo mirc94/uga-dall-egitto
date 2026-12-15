@@ -7,6 +7,7 @@ import { REGIA } from './regia.js';
 import { NOTTE } from './notte.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 /* =====================================================================
    UTILITÀ
@@ -609,6 +610,12 @@ const LM = { night: { value: 0 }, gain: { value: 1 }, max: { value: new THREE.Ve
   const lh = new THREE.Mesh(new THREE.SphereGeometry(.08, 12, 10), MAT.roast); lh.scale.set(1.4, .9, .9); lh.position.set(cx + .25, .58, -1.6); scene.add(lh);
   for (let i = 0; i < 4; i++) { const b = cyl(.15, .15, .025, MAT.bread, cx + .55, .44 + i * .028, -1.75 + (i % 2) * .05, 22); b.rotation.z = .02 * i; }
   cyl(.14, .1, .1, MAT.clay, cx - .65, .47, -1.85, 16); for (let i = 0; i < 8; i++) { const h2 = new THREE.Mesh(new THREE.ConeGeometry(.025, .2, 4), MAT.herbs); h2.position.set(cx - .65 + (Math.random() - .5) * .14, .58, -1.85 + (Math.random() - .5) * .14); h2.rotation.set((Math.random() - .5) * .8, 0, (Math.random() - .5) * .8); scene.add(h2); }
+  // la madia con la pasta senza lievito, sul bordo della tavola davanti alla madre (Esodo 12:34)
+  { const md = new THREE.Group(); md.position.set(cx + .86, .42, -1.6);
+    const wl = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), MAT.wood); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; md.add(m); };
+    wl(.36, .03, .5, 0, .015, 0); wl(.36, .13, .03, 0, .08, .235); wl(.36, .13, .03, 0, .08, -.235); wl(.03, .13, .5, .165, .08, 0); wl(.03, .13, .5, -.165, .08, 0);
+    const dough = new THREE.Mesh(new THREE.SphereGeometry(.13, 18, 10), MAT.bread); dough.scale.set(1, .38, 1.35); dough.position.y = .085; dough.castShadow = true; md.add(dough);
+    scene.add(md); }
   // fiamma della lucerna (la lucerna d'argilla e' nel modello)
   lampFlame = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: '#ffb35c', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); lampFlame.position.set(cx + .1, .52, -1.15); lampFlame.scale.set(.12, .2, 1); scene.add(lampFlame);
   houseLamp = new THREE.PointLight('#ffb062', 0, 14, 1.5); houseLamp.position.set(cx + .1, .78, -1.15); houseLamp.castShadow = true; houseLamp.shadow.mapSize.set(512, 512); houseLamp.shadow.bias = -.002; scene.add(houseLamp);
@@ -756,18 +763,84 @@ let crowdMesh = null;   // segnala che la folla è pronta
       const levels = [];
       for (const n of ['lod0', 'lod1', 'lod2']) { const o = g.scene.getObjectByName(n); let mesh = null; if (o) o.traverse(q => { if (q.isMesh && !mesh) mesh = q; }); if (mesh) levels.push(mesh); }
       if (!levels.length) g.scene.traverse(o => { if (o.isMesh && !levels.length) levels.push(o); });
-      const geos = levels.map(toGeo); geos[0].computeBoundingBox();
+      const vats = bakeCrowdVAT(g, levels);
+      const geos = levels.map((l, li) => {
+        if (!vats) return toGeo(l);
+        // geometria nella posa di riposo dello scheletro, gia' nello spazio del mondo
+        const geo = new THREE.BufferGeometry(); geo.setIndex(l.geometry.index);
+        for (const [nm, at] of Object.entries(l.geometry.attributes)) { if (nm === 'skinIndex' || nm === 'skinWeight') continue; const a = new Float32Array(at.count * at.itemSize); for (let q = 0; q < at.count; q++) for (let c = 0; c < at.itemSize; c++) a[q * at.itemSize + c] = at.getComponent(q, c); geo.setAttribute(nm, new THREE.BufferAttribute(a, at.itemSize)); }
+        geo.setAttribute('position', new THREE.BufferAttribute(vats[li].userData.rest, 3)); return geo;
+      });
+      geos[0].computeBoundingBox();
       const bb = geos[0].boundingBox, k = CROWD_VARIANTS[vi][1] / (bb.max.y - bb.min.y);
       const list = crowd.filter(c => c.v === vi);
       const ims = geos.map((geo, li) => {
+        if (geo.attributes.skinIndex) { geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight'); }
         geo.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2); geo.scale(k, k, k);
-        const im = new THREE.InstancedMesh(geo, levels[li].material, list.length); im.castShadow = li < 2; im.receiveShadow = true; im.frustumCulled = false; im.count = 0;
+        const n = geo.attributes.position.count, vid = new Float32Array(n); for (let q = 0; q < n; q++) vid[q] = q;
+        geo.setAttribute('aVid', new THREE.BufferAttribute(vid, 1));
+        geo.setAttribute('aAnim', new THREE.InstancedBufferAttribute(new Float32Array(list.length * 3), 3));
+        const mat = levels[li].material.clone(), vat = vats ? vats[li] : null;
+        if (vat) { vatMaterial(mat, vat, k); }
+        const im = new THREE.InstancedMesh(geo, mat, list.length); im.castShadow = li < 2; im.receiveShadow = true; im.frustumCulled = false; im.count = 0;
+        if (vat) { im.customDepthMaterial = vatMaterial(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), vat, k); }
         scene.add(im); crowdMeshes.push(im); return im;
       });
       CROWD_LODS.push(ims); list.forEach(c => { c.lods = ims; });
     });
     crowdMesh = crowdMeshes[0] || null; placeCrowd(0, false);
   });
+}
+/* animazione cotta della folla: al caricamento lo scheletro di ogni variante si valuta sulla CPU per 32 fotogrammi
+   di «cammina» e 16 di «respiro»; lo spostamento di ogni vertice va in una texture (riga = fotogramma, colonna =
+   vertice) che lo shader delle istanze legge, ognuna con il suo passo e la sua fase */
+const VAT_WALK = 32, VAT_IDLE = 16;
+function bakeCrowdVAT(g, levels) {
+  const clips = Object.fromEntries(g.animations.map(c => [c.name, c]));
+  if (!clips.cammina || !clips.respiro || !levels.every(l => l.isSkinnedMesh)) return null;
+  const mixer = new THREE.AnimationMixer(g.scene), v = new THREE.Vector3(), r = new THREE.Vector3();
+  const out = levels.map(l => ({ n: l.geometry.attributes.position.count, data: new Float32Array(l.geometry.attributes.position.count * (VAT_WALK + VAT_IDLE) * 4) }));
+  // riferimento: il primo fotogramma di «respiro», valutato con lo scheletro; e' anche la geometria delle istanze
+  mixer.clipAction(clips.respiro).play(); mixer.update(0); g.scene.updateMatrixWorld(true);
+  levels.forEach((l, li) => {
+    l.skeleton.update();
+    const R = out[li].rest = new Float32Array(out[li].n * 3);
+    for (let i = 0; i < out[li].n; i++) { l.getVertexPosition(i, v).applyMatrix4(l.matrixWorld); R[i * 3] = v.x; R[i * 3 + 1] = v.y; R[i * 3 + 2] = v.z; }
+  });
+  const frames = [];
+  for (let f = 0; f < VAT_WALK; f++) frames.push(['cammina', f / VAT_WALK * clips.cammina.duration]);
+  for (let f = 0; f < VAT_IDLE; f++) frames.push(['respiro', f / VAT_IDLE * clips.respiro.duration]);
+  let cur = 'respiro';
+  frames.forEach(([cn, time], row) => {
+    if (cur !== cn) { mixer.stopAllAction(); cur = cn; mixer.clipAction(clips[cn]).play(); }
+    mixer.clipAction(clips[cn]).time = time; mixer.update(0); g.scene.updateMatrixWorld(true);
+    levels.forEach((l, li) => {
+      l.skeleton.update(); const O = out[li];
+      for (let i = 0; i < O.n; i++) {
+        l.getVertexPosition(i, v).applyMatrix4(l.matrixWorld); r.fromArray(O.rest, i * 3);
+        const o = (row * O.n + i) * 4; O.data[o] = v.x - r.x; O.data[o + 1] = v.y - r.y; O.data[o + 2] = v.z - r.z;
+      }
+    });
+  });
+  mixer.stopAllAction();
+  return out.map(O => { const t = new THREE.DataTexture(O.data, O.n, VAT_WALK + VAT_IDLE, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; t.userData.rest = O.rest; return t; });
+}
+function vatMaterial(mat, tex, k) {
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uVat = { value: tex }; sh.uniforms.uVatK = { value: k }; sh.uniforms.uVatT = shared.uTime;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+      attribute float aVid; attribute vec3 aAnim; uniform highp sampler2D uVat; uniform float uVatK; uniform float uVatT;
+      vec3 vatOff() {
+        // aAnim: cicli al secondo, fase, 1 se cammina
+        bool w = aAnim.z > .5;
+        float c = w ? fract(uVatT * aAnim.x + aAnim.y) * ${VAT_WALK}.0 : fract(uVatT * .25 + aAnim.y) * ${VAT_IDLE}.0;
+        float f0 = floor(c), fr = c - f0, n = w ? ${VAT_WALK}.0 : ${VAT_IDLE}.0, base = w ? 0.0 : ${VAT_WALK}.0;
+        int col = int(aVid + .5);
+        vec3 a = texelFetch(uVat, ivec2(col, int(base + f0)), 0).xyz, b = texelFetch(uVat, ivec2(col, int(base + mod(f0 + 1.0, n))), 0).xyz;
+        return mix(a, b, fr) * uVatK;
+      }`).replace('#include <begin_vertex>', '#include <begin_vertex>\n      transformed += vatOff();');
+  };
+  mat.customProgramCacheKey = () => 'vat'; return mat;
 }
 const dummy = new THREE.Object3D();
 function walkPos(a, t) {
@@ -781,21 +854,17 @@ function placeCrowd(t, walking) {
   for (const m of crowdMeshes) m.count = 0;
   for (let i = 0; i < crowd.length; i++) {
     const a = crowd[i];
-    let y = 0, ry = a.ry0;
-    let lean = 0, roll = 0;
-    if (walking) {
-      const [x, z, r2, mv] = walkPos(a, t); a.x = x; a.z = z; ry = r2;
-      if (mv) {
-        // passo: su e giù a ogni appoggio, lieve dondolio laterale, busto un po' in avanti; i bambini fanno passi più rapidi
-        const ph = t * a.sp / (a.kid ? .9 : 1.3) * Math.PI + a.ph;
-        y = Math.abs(Math.sin(ph)) * (a.kid ? .06 : .045);
-        roll = Math.sin(ph) * .035; lean = .05; ry += Math.sin(ph * .5) * .03;
-      }
+    let ry = a.ry0, mv = false;
+    if (walking) { const w = walkPos(a, t); a.x = w[0]; a.z = w[1]; ry = w[2]; mv = w[3]; }
+    // il passo viene dall'animazione cotta: un ciclo copre circa 1,3 m (0,95 m per i bambini)
+    dummy.position.set(a.x, heightAt(a.x, a.z), a.z); dummy.rotation.set(0, ry, 0); dummy.scale.setScalar(a.sc); dummy.updateMatrix();
+    if (a.lods) {
+      const d = camera.position.distanceTo(dummy.position), li = Math.min(a.lods.length - 1, d < CROWD_LOD_D[0] ? 0 : d < CROWD_LOD_D[1] ? 1 : 2), im = a.lods[li];
+      const an = im.geometry.attributes.aAnim; if (an) an.setXYZ(im.count, a.sp / ((a.kid ? .95 : 1.3) * a.sc), (a.ph / 6.283) % 1, mv ? 1 : 0);
+      im.setMatrixAt(im.count++, dummy.matrix);
     }
-    dummy.position.set(a.x, heightAt(a.x, a.z) + y, a.z); dummy.rotation.order = 'YXZ'; dummy.rotation.set(lean, ry, roll); dummy.scale.setScalar(a.sc); dummy.updateMatrix();
-    if (a.lods) { const d = camera.position.distanceTo(dummy.position), li = Math.min(a.lods.length - 1, d < CROWD_LOD_D[0] ? 0 : d < CROWD_LOD_D[1] ? 1 : 2), im = a.lods[li]; im.setMatrixAt(im.count++, dummy.matrix); }
   }
-  for (const m of crowdMeshes) m.instanceMatrix.needsUpdate = true;
+  for (const m of crowdMeshes) { m.instanceMatrix.needsUpdate = true; if (m.geometry.attributes.aAnim) m.geometry.attributes.aAnim.needsUpdate = true; }
 }
 placeCrowd(0, false);
 col(92, 129, 8, 38); col(92, 129, -38, -8);
@@ -811,6 +880,44 @@ const windP = []; { const r = rng(71); for (let i = 0; i < WIND; i++) windP.push
    PERSONE
    ===================================================================== */
 const people = [], personMeshes = [];
+const ANIMATED = [];          // personaggi con scheletro
+function playAnim(p, name, fade = .35, randomStart = false) {
+  const A = p.userData.anim; if (!A || A.cur === name || !A.acts[name]) return;
+  const a = A.acts[name], prev = A.cur && A.acts[A.cur];
+  a.reset(); a.enabled = true; a.setEffectiveWeight(1); a.setEffectiveTimeScale(1);
+  if (name === 'alza_bastone') { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+  if (randomStart) a.time = Math.random() * a.getClip().duration;
+  a.play(); if (prev && fade > 0) prev.crossFadeTo(a, fade, false); else if (prev) prev.stop();
+  A.cur = name;
+}
+// passo del ciclo «cammina»: un ciclo (due passi) copre circa 1,3 m per un uomo di 1,75 m e dura 32/30 s
+const STRIDE = { cammina: [1.3, 32 / 30], porta_mattoni: [1.05, 36 / 30] };
+function stepPeople(dt) {
+  for (const A of ANIMATED) {
+    const p = A.p, sp = A.spec;
+    if (sp.path && !finale) walkPath(A, dt);
+    if (!p.visible) continue;
+    const d = Math.hypot(p.position.x - camera.position.x, p.position.z - camera.position.z);
+    const li = Math.min(A.levels.length - 1, d < 14 ? 0 : d < 40 ? 1 : 2);
+    A.levels.forEach((l, i) => { l.visible = i === li; });
+    // da lontano l'animazione si aggiorna meno spesso
+    A.acc += dt; const every = d < 30 ? 0 : d < 60 ? .05 : .12;
+    if (A.acc >= every) { A.mixer.update(A.acc); A.acc = 0; }
+  }
+}
+function walkPath(A, dt) {
+  // avanti e indietro tra i punti del percorso; alle estremita' si ferma un momento e si gira
+  const p = A.p, sp = A.spec, W = A.walk ??= { i: 1, wait: Math.random() * 2, speed: sp.speed || 1.05 };
+  const [tx, tz] = sp.path[W.i], dx = tx - p.position.x, dz = tz - p.position.z, dist = Math.hypot(dx, dz);
+  const want = Math.atan2(dx, dz); let dy = want - p.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  if (W.wait > 0) { W.wait -= dt; playAnim(p, 'respiro', .4); p.rotation.y += dy * Math.min(1, dt * 2.2); return; }
+  if (dist < .12) { W.i = (W.i + 1) % sp.path.length; W.wait = 1.5 + Math.random() * 2.5; return; }
+  const clip = sp.walkClip || 'cammina'; playAnim(p, clip, .3);
+  const [st, dur] = STRIDE[clip]; A.acts[clip].setEffectiveTimeScale(W.speed * dur / (st * A.h / 1.75));
+  p.rotation.y += dy * Math.min(1, dt * 3);
+  const v = W.speed * Math.max(0, Math.cos(dy)) * dt;
+  p.position.x += Math.sin(p.rotation.y) * v; p.position.z += Math.cos(p.rotation.y) * v; p.position.y = heightAt(p.position.x, p.position.z);
+}
 const fabric = fabricTexture(3);
 const skins = ['#a87452', '#9c6b4b', '#b8835e', '#8e5f40'];
 function person(spec) {
@@ -820,27 +927,49 @@ function person(spec) {
   p.traverse(o => { if (o.isMesh) personMeshes.push(o); });
   if (spec.model) loadModel(spec.model).then(g => {
     if (!g) return;
-    // tre livelli di dettaglio (blender/personaggi_pulizia.py): da vicino lod0, poi lod1 oltre 14 m, lod2 oltre 40 m
-    let m = g.scene.clone(true); const l0 = m.getObjectByName('lod0');
-    if (l0) { const lod = new THREE.LOD(); [['lod0', 0], ['lod1', 14], ['lod2', 40]].forEach(([n, d]) => { const o = m.getObjectByName(n); if (o) lod.addLevel(o, d); }); m = lod; }
-    m.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(l0 || m); const k = (spec.h || 1.75) / (bb.max.y - bb.min.y);
+    // scheletro e clip da blender/scheletro.py; tre livelli di dettaglio pesati sullo stesso scheletro:
+    // lod0 da vicino, lod1 oltre 14 m, lod2 oltre 40 m (si accende uno alla volta)
+    const m = cloneSkinned(g.scene); m.updateMatrixWorld(true);
+    const levels = ['lod0', 'lod1', 'lod2'].map(n => { const o = m.getObjectByName(n); let q = null; if (o) o.traverse(x => { if (x.isMesh && !q) q = x; }); return q; }).filter(Boolean);
+    // ingombro misurato con la prima clip gia' applicata: e' la posa che si vede (la geometria compressa delle mesh
+    // con scheletro non e' nello spazio del mondo)
+    const l0 = levels[0]; let bb, mixer = null;
+    if (l0.isSkinnedMesh && g.animations.length) {
+      mixer = new THREE.AnimationMixer(m);
+      const c0 = g.animations.find(c => c.name === 'respiro') || g.animations[0];
+      mixer.clipAction(c0).play(); mixer.update(0); m.updateMatrixWorld(true); l0.skeleton.update(); l0.computeBoundingBox();
+      bb = l0.boundingBox.clone().applyMatrix4(l0.matrixWorld); mixer.stopAllAction();
+    } else { l0.geometry.computeBoundingBox(); bb = l0.geometry.boundingBox.clone().applyMatrix4(l0.matrixWorld); }
+    const k = (spec.h || 1.75) / (bb.max.y - bb.min.y);
     m.scale.setScalar(k); m.position.set(-(bb.min.x + bb.max.x) / 2 * k, -bb.min.y * k, -(bb.min.z + bb.max.z) / 2 * k);
-    m.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.userData.person = spec; personMeshes.push(o); if (o.material) o.material.envMapIntensity = .9; } });
+    m.traverse(o => { if (o.isMesh) {
+      o.castShadow = o.receiveShadow = true; o.userData.person = spec; personMeshes.push(o); if (o.material) o.material.envMapIntensity = .9;
+      // sfera di taglio dalla posa di riposo, un po' piu' larga per braccia e bastone alzati
+      if (o.isSkinnedMesh) { o.geometry.computeBoundingSphere(); o.boundingSphere = o.geometry.boundingSphere.clone(); o.boundingSphere.radius *= 1.4; }
+    } });
     for (const c of p.children) c.visible = false;
     p.add(m); p.userData.model = m;
+    if (g.animations.length) {
+      mixer ??= new THREE.AnimationMixer(m); const acts = {};
+      for (const c of g.animations) acts[c.name] = mixer.clipAction(c);
+      const A = { p, mixer, acts, levels, cur: null, spec, acc: 0, h: spec.h || 1.75 };
+      p.userData.anim = A; ANIMATED.push(A);
+      playAnim(p, spec.clip || 'respiro', 0, true);
+    }
   });
-  col(spec.x - .35, spec.x + .35, spec.z - .35, spec.z + .35);
+  if (!spec.path) col(spec.x - .35, spec.x + .35, spec.z - .35, spec.z + .35);
   return p;
 }
 person({ egyptian: true, robe: '#f2ede2', model: 'soprintendente', h: 1.74, name: 'Un soprintendente egiziano', info: 'I soprintendenti ai lavori forzati opprimevano gli israeliti (Esodo 1:11; 5:14).', x: -77, z: 25.5, ry: Math.PI, pose: 'staff' });
-person({ robe: '#a08560', head: '#d8c39a', beard: '#2a1f16', hair: '#2a1f16', model: 'schiavo1', h: 1.72, pose: 'carry', name: 'Uno schiavo israelita', info: 'Gli israeliti lavoravano duramente con la malta e i mattoni (Esodo 1:14).', x: -88, z: 24.6, ry: 2.6 });
-person({ robe: '#8c7356', head: '#cdb894', beard: '#1f1712', hair: '#1f1712', model: 'schiavo2', h: 1.70, pose: 'carry', name: 'Uno schiavo israelita', info: 'Il faraone non diede più paglia, ma pretese lo stesso numero di mattoni (Esodo 5:7, 8).', x: -84, z: 24.8, ry: 3.4 });
-person({ robe: '#9a8466', head: '#d9cdb4', beard: '#3a2a1c', hair: '#3a2a1c', model: 'schiavo3', h: 1.74, pose: 'basket', name: 'Uno schiavo israelita', info: 'Il popolo si sparse per l’Egitto a cercare qualcosa da usare come paglia (Esodo 5:12).', x: -80, z: 25, ry: 3.0 });
+person({ robe: '#a08560', head: '#d8c39a', beard: '#2a1f16', hair: '#2a1f16', model: 'schiavo1', h: 1.72, pose: 'carry', path: [[-88, 24.6], [-77.5, 39]], walkClip: 'porta_mattoni', speed: .9, name: 'Uno schiavo israelita', info: 'Gli israeliti lavoravano duramente con la malta e i mattoni (Esodo 1:14).', x: -88, z: 24.6, ry: 2.6 });
+person({ robe: '#8c7356', head: '#cdb894', beard: '#1f1712', hair: '#1f1712', model: 'schiavo2', h: 1.70, pose: 'carry', path: [[-84, 24.8], [-74.5, 40.5]], walkClip: 'porta_mattoni', speed: .95, name: 'Uno schiavo israelita', info: 'Il faraone non diede più paglia, ma pretese lo stesso numero di mattoni (Esodo 5:7, 8).', x: -84, z: 24.8, ry: 3.4 });
+person({ robe: '#9a8466', head: '#d9cdb4', beard: '#3a2a1c', hair: '#3a2a1c', model: 'schiavo3', h: 1.74, pose: 'basket', path: [[-80, 25], [-71.5, 37.5]], walkClip: 'porta_mattoni', speed: .85, name: 'Uno schiavo israelita', info: 'Il popolo si sparse per l’Egitto a cercare qualcosa da usare come paglia (Esodo 5:12).', x: -80, z: 25, ry: 3.0 });
 person({ robe: '#8a6b4a', mantle: '#4a3a2a', head: '#d9cdb4', beard: '#ddd6ca', hair: '#d6cfc2', longBeard: true, pose: 'staff', model: 'mose', name: 'Mosè', info: 'Mosè aveva 80 anni quando parlò al faraone (Esodo 7:7).', x: -61.6, z: -14.6, ry: .15, h: 1.76 });
 person({ robe: '#6e7b8a', mantle: '#3c3a44', head: '#e2d6bc', beard: '#cfc8bc', hair: '#c9c1b4', longBeard: true, pose: 'guide', model: 'aronne', name: 'Aronne', info: 'Aronne, fratello di Mosè, parlava al suo posto (Esodo 4:14-16; 7:1, 2). Indossa abiti comuni: le vesti sacerdotali furono date più tardi, al Sinai (Esodo 28).', x: -58.4, z: -14.6, ry: -.15, h: 1.78 });
 // la famiglia, pronta a partire: fianchi cinti, sandali ai piedi, bastone in mano (Esodo 12:11)
-person({ robe: '#7b5a3c', mantle: '#4a3a2a', head: '#d8c39a', beard: '#2a1f16', hair: '#2a1f16', pose: 'staff', model: 'padre', h: 1.74, name: 'Il padre di famiglia', info: 'Ogni capofamiglia doveva procurare un agnello per la sua casa (Esodo 12:3, 21).', x: 16.5, z: -1.6, ry: Math.PI / 2 });
-person({ model: 'madre', man: false, robe: '#8a4f3c', scarf: '#e0d2b8', pose: 'staff', h: 1.62, name: 'La madre', info: 'La famiglia mangiava la Pasqua in casa, pronta a partire (Esodo 12:11).', x: 19.5, z: -1.6, ry: -Math.PI / 2 });
+const padre = person({ robe: '#7b5a3c', mantle: '#4a3a2a', head: '#d8c39a', beard: '#2a1f16', hair: '#2a1f16', pose: 'staff', model: 'padre', clip: 'agnello', h: 1.93,   // 1,74 m: il riquadro comprende il bastone, piu' alto della testa
+  name: 'Il padre di famiglia', info: 'Ogni capofamiglia doveva procurare un agnello per la sua casa (Esodo 12:3, 21).', x: 16.5, z: -1.6, ry: Math.PI / 2 });
+person({ model: 'madre', clip: 'impasta', man: false, robe: '#8a4f3c', scarf: '#e0d2b8', pose: 'staff', h: 1.62, name: 'La madre', info: 'Impasta il pane senza lievito: quella notte non ci fu tempo di farlo lievitare (Esodo 12:8, 34, 39).', x: 19.36, z: -1.6, ry: -Math.PI / 2 });
 person({ child: true, robe: '#c9b48c', pose: 'staff', h: 1.28, model: 'figlio', name: 'Un figlio', info: 'I padri dovevano spiegare ai figli il significato della Pasqua (Esodo 12:26, 27).', x: 18, z: -2.5, ry: 0 });
 // abitanti di Gosen
 person({ man: false, robe: '#5e6a72', scarf: '#d8ccb4', pose: 'jar', h: 1.6, model: 'donna', name: 'Una donna israelita', info: 'Gli israeliti abitavano nel paese di Gosen (Esodo 8:22; 9:26).', x: -9.5, z: 5.5, ry: -1.2 });
@@ -1382,7 +1511,8 @@ function stepFinale(dt) {
   const part = smooth(8, 18, t); SEA.part(14 * part, .22 + 15 * part, t);
   placeCrowd(Math.max(0, t - 11), t > 11);
   if (animals && t > 11) for (const a of animals.recs) if (a.cross) { const [x, z, ry, mv] = walkPos(a, t - 11); a.x = x; a.z = z; a.yaw = ry; a.walk = mv; a.graze = false; animals.setInst(a, t); }
-  if (raiseArm) raiseArm.rotation.x = -.3 - 2.1 * smooth(6, 8, t);
+  if (t >= 6 && !F.raised) { F.raised = 1; playAnim(moses2, 'alza_bastone', .25); }   // Esodo 14:21
+  if (raiseArm && !moses2.userData.anim) raiseArm.rotation.x = -.3 - 2.1 * smooth(6, 8, t);
   SEA.setDry(smooth(12, 24, t));
   // camera: cinque inquadrature legate alle didascalie
   let cx = 0, n = 0; for (let i = 0; i < crowd.length; i += 3) { if (crowd[i].x > 129) { cx += crowd[i].x; n++; } }
@@ -1540,7 +1670,8 @@ function loop() {
     fireLight.intensity = 420 * (finale ? fireK : 0) * flick;
   }
   for (const s of stations) if (s.beam.visible) { s.beam.material.opacity = .18 + Math.sin(t * 3) * .08; s.spr.position.y = 2.45 + Math.sin(t * 2) * .08; }
-  animatePeople(people, t);
+  animatePeople(people, t); stepPeople(dt);
+  if (padre.userData.anim) playAnim(padre, phaseNow() === 'day' ? 'agnello' : 'respiro', .8);   // di giorno tiene l'agnello scelto; la sera, il bastone in mano (Esodo 12:3, 11)
   if (animals && !finale) penWander(animals, dt, t);
   if (animals && !finale) for (const a of animals.recs) if (!a.pen && (a.graze || a.jump > 0)) { if (a.jump > 0) a.jump = Math.max(0, a.jump - dt * 1.7); animals.setInst(a, t); }
   for (const m of crowdMeshes) m.visible = !!(finale || solvedHas(8));
