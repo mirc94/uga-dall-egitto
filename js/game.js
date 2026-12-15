@@ -717,7 +717,8 @@ let fireK = 0;
 /* ---------- la folla (istanze) ---------- */
 // folla: versioni leggere dei personaggi (models/people/c_*.json), circa 250 persone
 const CROWD_VARIANTS = [['c_schiavo1', 1.72], ['c_schiavo2', 1.70], ['c_pastore', 1.74], ['c_capofamiglia', 1.75], ['c_donna', 1.60], ['c_figlio', 1.28], ['c_miriam', 1.56]];
-const crowd = [], crowdMeshes = []; let CROWD_FAMS = [];
+const crowd = [], crowdMeshes = [], CROWD_LODS = []; let CROWD_FAMS = [];
+const CROWD_LOD_D = [18, 45];   // metri: oltre il primo valore lod1, oltre il secondo lod2
 let crowdMesh = null;   // segnala che la folla è pronta
 {
   // la folla esce per famiglie: un padre o un capofamiglia, una madre, figli; ogni famiglia cammina vicina
@@ -742,19 +743,28 @@ let crowdMesh = null;   // segnala che la folla è pronta
   }
   CROWD_FAMS = FAMS;
   Promise.all(CROWD_VARIANTS.map(([n]) => loadModel(n))).then(gs => {
-    gs.forEach((g, vi) => {
-      if (!g) return; let mesh = null; g.scene.updateMatrixWorld(true); g.scene.traverse(o => { if (o.isMesh && !mesh) mesh = o; });
+    // la folla usa tre livelli di dettaglio: ogni persona va, fotogramma per fotogramma, nel livello adatto alla distanza
+    const toGeo = mesh => {
       // i modelli compressi usano interi normalizzati: vanno convertiti in float prima di trasformarli,
       // altrimenti le coordinate oltre ±1 vengono tagliate (teste e piedi spariscono)
       const geo = new THREE.BufferGeometry(); geo.setIndex(mesh.geometry.index);
       for (const [nm, at] of Object.entries(mesh.geometry.attributes)) { const a = new Float32Array(at.count * at.itemSize); for (let q = 0; q < at.count; q++) for (let c = 0; c < at.itemSize; c++) a[q * at.itemSize + c] = at.getComponent(q, c); geo.setAttribute(nm, new THREE.BufferAttribute(a, at.itemSize)); }
-      geo.applyMatrix4(mesh.matrixWorld); geo.computeBoundingBox();
-      const bb = geo.boundingBox, k = CROWD_VARIANTS[vi][1] / (bb.max.y - bb.min.y);
-      geo.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2); geo.scale(k, k, k);
+      geo.applyMatrix4(mesh.matrixWorld); return geo;
+    };
+    gs.forEach((g, vi) => {
+      if (!g) return; g.scene.updateMatrixWorld(true);
+      const levels = [];
+      for (const n of ['lod0', 'lod1', 'lod2']) { const o = g.scene.getObjectByName(n); let mesh = null; if (o) o.traverse(q => { if (q.isMesh && !mesh) mesh = q; }); if (mesh) levels.push(mesh); }
+      if (!levels.length) g.scene.traverse(o => { if (o.isMesh && !levels.length) levels.push(o); });
+      const geos = levels.map(toGeo); geos[0].computeBoundingBox();
+      const bb = geos[0].boundingBox, k = CROWD_VARIANTS[vi][1] / (bb.max.y - bb.min.y);
       const list = crowd.filter(c => c.v === vi);
-      const im = new THREE.InstancedMesh(geo, mesh.material, list.length); im.castShadow = im.receiveShadow = true; im.frustumCulled = false;
-      im.userData.list = list; list.forEach((c, j) => { c.mesh = im; c.j = j; });
-      scene.add(im); crowdMeshes.push(im);
+      const ims = geos.map((geo, li) => {
+        geo.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2); geo.scale(k, k, k);
+        const im = new THREE.InstancedMesh(geo, levels[li].material, list.length); im.castShadow = li < 2; im.receiveShadow = true; im.frustumCulled = false; im.count = 0;
+        scene.add(im); crowdMeshes.push(im); return im;
+      });
+      CROWD_LODS.push(ims); list.forEach(c => { c.lods = ims; });
     });
     crowdMesh = crowdMeshes[0] || null; placeCrowd(0, false);
   });
@@ -768,6 +778,7 @@ function walkPos(a, t) {
   return [sx + ds, sz + dz, Math.PI / 2 + Math.cos(ds * .045 + a.ph) * .02, true];
 }
 function placeCrowd(t, walking) {
+  for (const m of crowdMeshes) m.count = 0;
   for (let i = 0; i < crowd.length; i++) {
     const a = crowd[i];
     let y = 0, ry = a.ry0;
@@ -782,7 +793,7 @@ function placeCrowd(t, walking) {
       }
     }
     dummy.position.set(a.x, heightAt(a.x, a.z) + y, a.z); dummy.rotation.order = 'YXZ'; dummy.rotation.set(lean, ry, roll); dummy.scale.setScalar(a.sc); dummy.updateMatrix();
-    if (a.mesh) a.mesh.setMatrixAt(a.j, dummy.matrix);
+    if (a.lods) { const d = camera.position.distanceTo(dummy.position), li = Math.min(a.lods.length - 1, d < CROWD_LOD_D[0] ? 0 : d < CROWD_LOD_D[1] ? 1 : 2), im = a.lods[li]; im.setMatrixAt(im.count++, dummy.matrix); }
   }
   for (const m of crowdMeshes) m.instanceMatrix.needsUpdate = true;
 }
@@ -809,7 +820,10 @@ function person(spec) {
   p.traverse(o => { if (o.isMesh) personMeshes.push(o); });
   if (spec.model) loadModel(spec.model).then(g => {
     if (!g) return;
-    const m = g.scene.clone(true); const bb = new THREE.Box3().setFromObject(m); const k = (spec.h || 1.75) / (bb.max.y - bb.min.y);
+    // tre livelli di dettaglio (blender/personaggi_pulizia.py): da vicino lod0, poi lod1 oltre 14 m, lod2 oltre 40 m
+    let m = g.scene.clone(true); const l0 = m.getObjectByName('lod0');
+    if (l0) { const lod = new THREE.LOD(); [['lod0', 0], ['lod1', 14], ['lod2', 40]].forEach(([n, d]) => { const o = m.getObjectByName(n); if (o) lod.addLevel(o, d); }); m = lod; }
+    m.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(l0 || m); const k = (spec.h || 1.75) / (bb.max.y - bb.min.y);
     m.scale.setScalar(k); m.position.set(-(bb.min.x + bb.max.x) / 2 * k, -bb.min.y * k, -(bb.min.z + bb.max.z) / 2 * k);
     m.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.userData.person = spec; personMeshes.push(o); if (o.material) o.material.envMapIntensity = .9; } });
     for (const c of p.children) c.visible = false;
@@ -1504,6 +1518,7 @@ function loop() {
   LM.night.value = THREE.MathUtils.clamp((.28 - L.hemiI) / .14, 0, 1);   // segue la transizione della luce della scena
   LM.gain.value = THREE.MathUtils.lerp(L.hemiI / .45, 1, LM.night.value);
   stepNight(performance.now() / 1000);
+  if (crowdMesh && !finale && crowdMeshes[0].visible && performance.now() - (placeCrowd.last || 0) > 400) { placeCrowd.last = performance.now(); placeCrowd(0, false); }   // livelli di dettaglio della folla ferma
   houseLamp.castShadow = lampOn && Math.hypot(P.x - 18, P.z) < 20; lampFlame.visible = !!lampOn; lampFlame.scale.y = .2 + Math.sin(t * 13) * .02;
   for (const f of fires) { f.scale.set(.85 + Math.sin(t * 9 + f.position.x) * .08, 1.1 + Math.sin(t * 11 + f.position.z) * .15, 1); f.material.opacity = phaseNow() === 'day' ? .55 : 1; }
   const cx = finale ? 140 : running ? P.x : 0, cz = finale ? 0 : running ? P.z : 0;
