@@ -1442,9 +1442,8 @@ if (location.search.includes('esporta-luce')) addEventListener('keydown', async 
   const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js'); scene.updateMatrixWorld(true);
   for (const kind of ['statico', 'occlusori']) {
     const root = new THREE.Scene(), put = (o, name) => { const c = o.clone(true); o.matrixWorld.decompose(c.position, c.quaternion, c.scale); c.name = name; root.add(c); };
-    if (kind === 'statico') { STATIC.forEach(([m, k], i) => { m.material.name = k; put(m, `S|${i}|${k}`); }); root.userData.oggetti = STATIC.length; }
+    if (kind === 'statico') { STATIC.forEach(([m, k], i) => { const v = m.visible; m.visible = true; m.material.name = k; put(m, `S|${i}|${k}`); m.visible = v; }); root.userData.oggetti = STATIC.length; }
     else scene.traverse(o => { if (/^(K\||E\||TERRENO$|casa$|porta$)/.test(o.name)) put(o, o.name); });
-    for (const [m] of STATIC) m.visible = true;
     const res = await new GLTFExporter().parseAsync(root, { binary: true, maxTextureSize: 64 });
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([res])); a.download = `bake_${kind}.glb`; a.click();
   }
