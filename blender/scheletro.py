@@ -397,6 +397,27 @@ clips = []
 clips.append(clip('respiro', 120, p_respiro))
 clips.append(clip('cammina', 32, p_cammina))
 
+if C.get('crowd'):
+    # folla: due clip in piu' da condividere, perche' 252 persone non si muovano tutte uguali
+    def p_carico(t):
+        # camminata col carico: busto curvo, passo piu' corto, braccia quasi ferme (le madie avvolte nei mantelli
+        # sulle spalle, Esodo 12:34)
+        rel, off = walk_rel(t, lean=.13, legk=.85, armk=(.35, .35))
+        for s_, sg in (('L', 1), ('R', -1)): rel[f'shoulder.{s_}'] = qy(sg * -.04)
+        D, _ = solve(rel, off); return D, off, base_scales
+    clips.append(clip('cammina_carico', 32, p_carico))
+    def p_guarda(t):
+        # fermo, si guarda intorno e sposta il peso da un piede all'altro
+        ph = 2 * math.pi * t
+        rel = breathe(t)
+        rel['head'] = qz(.55 * math.sin(ph)) @ qx(-.05 * math.sin(2 * ph))
+        rel['neck'] = qz(.15 * math.sin(ph)); rel['chest'] = qz(.12 * math.sin(ph)) @ rel['chest']
+        rel['hips'] = qy(.035 * math.sin(ph + .8)) @ qz(-.05 * math.sin(ph))
+        rel['thigh.L'] = qy(-.03 * math.sin(ph + .8)); rel['thigh.R'] = qy(-.03 * math.sin(ph + .8))
+        off = Vector((.012 * H * math.sin(ph + .8), 0, -.004 * H * abs(math.sin(ph + .8))))
+        D, _ = solve(rel, off); return D, off, base_scales
+    clips.append(clip('guarda', 120, p_guarda))
+
 if NAME == 'mose':
     # Esodo 14:16, 21: alza il bastone e stende la mano sul mare. Due secondi, poi resta in posa.
     def p_alza(t):
@@ -471,6 +492,53 @@ if C.get('lamb'):
 rig.animation_data.action = clips[0]
 for pb in rig.pose.bones: pb.rotation_quaternion = Quaternion(); pb.location = Vector(); pb.scale = Vector((1, 1, 1))
 
+if C.get('crowd'):
+    # maschera delle vesti nel colore dei vertici (rosso): 1 = stoffa da tingere, 0 = pelle, capelli, oggetti.
+    # Pelle = colore da pelle sulle ossa di testa, mani, avambracci e piedi; gli oggetti hanno il loro osso.
+    skin_bones = {'head', 'neck', 'hand.L', 'hand.R', 'forearm.L', 'forearm.R', 'upper_arm.L', 'upper_arm.R', 'foot.L', 'foot.R', 'shin.L', 'shin.R', 'thigh.L', 'thigh.R'}
+    for L in lods:
+        me = L.data; nv = len(me.vertices)
+        mat = me.materials[0]; img = None
+        for nd in mat.node_tree.nodes:
+            if nd.type == 'TEX_IMAGE' and nd.image and nd.outputs[0].links and any(l.to_socket.name == 'Base Color' for l in nd.outputs[0].links): img = nd.image
+        if img is None: continue
+        Wd, Hd = img.size; A = np.array(img.pixels[:], np.float32).reshape(Hd, Wd, 4)[..., :3]
+        if img.is_float: A = A ** (1 / 2.2)          # le immagini a byte sono gia' in sRGB
+        uv = me.uv_layers.active.data; col = np.zeros((nv, 3)); cnt = np.zeros(nv)
+        li = np.array([l.vertex_index for l in me.loops]); uvs = np.array([d.uv[:] for d in uv])
+        px = A[np.clip((uvs[:, 1] * Hd).astype(int), 0, Hd - 1), np.clip((uvs[:, 0] * Wd).astype(int), 0, Wd - 1)]
+        np.add.at(col, li, px); np.add.at(cnt, li, 1); col /= np.maximum(cnt, 1)[:, None]
+        names = {g.index: g.name for g in L.vertex_groups}
+        dom = []
+        for v in me.vertices:
+            g = max(v.groups, key=lambda g: g.weight) if len(v.groups) else None
+            dom.append(names[g.group] if g else '')
+        lum = col @ np.array([.3, .59, .11])
+        # colore della pelle di questo modello: mani e centro del viso
+        P = np.array([v.co[:] for v in me.vertices]); Nn = np.array([v.normal[:] for v in me.vertices])
+        # riferimento: il centro del viso (guance e naso, sopra la barba)
+        zf = (P[:, 2] - Z0) / (T * H)
+        face = np.array([d == 'head' for d in dom]) & (Nn[:, 1] < -.5) & (np.abs(P[:, 0] - cxb) < .03 * H) & (zf > (.81 if kid else .875)) & (zf < (.9 if kid else .94))
+        ref = col[face]
+        sk = np.median(ref, 0) if len(ref) > 5 else np.array([.6, .42, .32])
+        # confronto sulla cromaticita' (r, g normalizzati): luce e occlusione cotte nel colore non contano
+        def chrom(c): c = np.atleast_2d(c); return c[:, :2] / np.maximum(c.sum(1, keepdims=True), .02)
+        dist = np.linalg.norm(chrom(col) - chrom(sk), axis=1)
+        m = np.clip((dist - .025) / .03, 0, 1)
+        m[lum < .06] = 0
+        for i, d in enumerate(dom):
+            if d in PROPS or d in ('hand.L', 'hand.R', 'foot.L', 'foot.R'): m[i] = 0
+        print(f'  {L.name}: pelle di riferimento {np.round(sk, 2)} da {len(ref)} vertici')
+        m[lum < .1] = 0                                     # capelli, barbe, ombre scure
+        # una passata di media coi vicini, per non avere bordi a scalini
+        adj = [[] for _ in range(nv)]
+        for e in me.edges: a_, b2 = e.vertices; adj[a_].append(b2); adj[b2].append(a_)
+        m = np.array([(m[i] * 2 + sum(m[j] for j in adj[i])) / (2 + len(adj[i])) for i in range(nv)])
+        ca = me.color_attributes.new('tinta', 'BYTE_COLOR', 'POINT')
+        ca.data.foreach_set('color', np.repeat(m[:, None], 4, 1).astype(np.float32).ravel())
+        me.color_attributes.active_color = ca; me.color_attributes.render_color_index = me.color_attributes.find('tinta')
+        print(f'  {L.name}: stoffa da tingere {m.mean() * 100:.0f}% dei vertici')
+
 out = os.path.join(DIR, NAME + '_rig')
 bpy.ops.wm.save_as_mainfile(filepath=out + '.blend')
 for x in bpy.data.objects: x.select_set(False)
@@ -478,5 +546,5 @@ rig.select_set(True)
 for L in lods: L.select_set(True)
 bpy.ops.export_scene.gltf(filepath=out + '.glb', export_format='GLB', use_selection=True, export_apply=False,
                           export_skins=True, export_animations=True, export_animation_mode='ACTIONS', export_force_sampling=True,
-                          export_frame_step=1, export_def_bones=False, export_image_format='WEBP', export_yup=True)
+                          export_frame_step=1, export_def_bones=False, export_vertex_color='ACTIVE' if C.get('crowd') else 'MATERIAL', export_image_format='WEBP', export_yup=True)
 print('FATTO', NAME, 'ossa', len(B), 'clip', [a.name for a in clips])

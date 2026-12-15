@@ -725,6 +725,9 @@ let fireK = 0;
 // folla: versioni leggere dei personaggi (models/people/c_*.json), circa 250 persone
 const CROWD_VARIANTS = [['c_schiavo1', 1.72], ['c_schiavo2', 1.70], ['c_pastore', 1.74], ['c_capofamiglia', 1.75], ['c_donna', 1.60], ['c_figlio', 1.28], ['c_miriam', 1.56]];
 const crowd = [], crowdMeshes = [], CROWD_LODS = []; let CROWD_FAMS = [];
+// colori delle tinture naturali dell'epoca: robbia, indaco, ocra, guado e reseda, noce, chermes, lana scura, lino grigio
+const DYES = ['#9b4a36', '#3e5476', '#b38a3a', '#7f7c46', '#6b4e36', '#7e2f33', '#514840', '#a49c90', '#5a6a7a', '#c0a070']
+  .map(h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; });
 const CROWD_LOD_D = [18, 45];   // metri: oltre il primo valore lod1, oltre il secondo lod2
 let crowdMesh = null;   // segnala che la folla è pronta
 {
@@ -744,6 +747,10 @@ let crowdMesh = null;   // segnala che la folla è pronta
       const kid = v === KID;
       crowd.push({ v, x0: x, z0: z, x, z, sc: kid ? .85 + r() * .25 : .94 + r() * .12, lane: fam.lane + lat, delay: fam.delay + back / fam.sp, sp: fam.sp, ph: r() * 6, kid, fam: FAMS.length,
         ry0: (side > 0 ? Math.PI : 0) + (r() - .5) * 1.4 });
+      // stile: camminata normale o col carico, a riposo respira o si guarda intorno; tinta della veste
+      const me = crowd[crowd.length - 1];
+      me.walk2 = r() < (kid ? .1 : .4); me.idle2 = r() < .35;
+      me.tint = r() < .25 ? [1, 1, 1, 0] : [...DYES[Math.floor(r() * DYES.length)], .45 + r() * .4];
       fam.members.push(crowd.length - 1);
     }
     FAMS.push(fam); n += size;
@@ -780,8 +787,13 @@ let crowdMesh = null;   // segnala che la folla è pronta
         const n = geo.attributes.position.count, vid = new Float32Array(n); for (let q = 0; q < n; q++) vid[q] = q;
         geo.setAttribute('aVid', new THREE.BufferAttribute(vid, 1));
         geo.setAttribute('aAnim', new THREE.InstancedBufferAttribute(new Float32Array(list.length * 3), 3));
-        const mat = levels[li].material.clone(), vat = vats ? vats[li] : null;
-        if (vat) { vatMaterial(mat, vat, k); }
+        geo.setAttribute('aTint', new THREE.InstancedBufferAttribute(new Float32Array(list.length * 4), 4));
+        // maschera delle vesti dal colore dei vertici (blender/scheletro.py)
+        const cm = geo.attributes.color, mk = new Float32Array(n);
+        for (let q = 0; q < n; q++) mk[q] = cm ? cm.getX(q) : 1;
+        geo.setAttribute('aMask', new THREE.BufferAttribute(mk, 1)); if (cm) geo.deleteAttribute('color');
+        const mat = levels[li].material.clone(), vat = vats ? vats[li] : null; mat.vertexColors = false;
+        if (vat) { vatMaterial(mat, vat, k, true); }
         const im = new THREE.InstancedMesh(geo, mat, list.length); im.castShadow = li < 2; im.receiveShadow = true; im.frustumCulled = false; im.count = 0;
         if (vat) { im.customDepthMaterial = vatMaterial(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), vat, k); }
         scene.add(im); crowdMeshes.push(im); return im;
@@ -794,12 +806,13 @@ let crowdMesh = null;   // segnala che la folla è pronta
 /* animazione cotta della folla: al caricamento lo scheletro di ogni variante si valuta sulla CPU per 32 fotogrammi
    di «cammina» e 16 di «respiro»; lo spostamento di ogni vertice va in una texture (riga = fotogramma, colonna =
    vertice) che lo shader delle istanze legge, ognuna con il suo passo e la sua fase */
-const VAT_WALK = 32, VAT_IDLE = 16;
+const VAT_WALK = 32, VAT_IDLE = 16, VAT_ROWS = 2 * VAT_WALK + 2 * VAT_IDLE;
 function bakeCrowdVAT(g, levels) {
   const clips = Object.fromEntries(g.animations.map(c => [c.name, c]));
   if (!clips.cammina || !clips.respiro || !levels.every(l => l.isSkinnedMesh)) return null;
+  clips.cammina_carico ??= clips.cammina; clips.guarda ??= clips.respiro;
   const mixer = new THREE.AnimationMixer(g.scene), v = new THREE.Vector3(), r = new THREE.Vector3();
-  const out = levels.map(l => ({ n: l.geometry.attributes.position.count, data: new Float32Array(l.geometry.attributes.position.count * (VAT_WALK + VAT_IDLE) * 4) }));
+  const out = levels.map(l => ({ n: l.geometry.attributes.position.count, data: new Float32Array(l.geometry.attributes.position.count * VAT_ROWS * 4) }));
   // riferimento: il primo fotogramma di «respiro», valutato con lo scheletro; e' anche la geometria delle istanze
   mixer.clipAction(clips.respiro).play(); mixer.update(0); g.scene.updateMatrixWorld(true);
   levels.forEach((l, li) => {
@@ -808,11 +821,12 @@ function bakeCrowdVAT(g, levels) {
     for (let i = 0; i < out[li].n; i++) { l.getVertexPosition(i, v).applyMatrix4(l.matrixWorld); R[i * 3] = v.x; R[i * 3 + 1] = v.y; R[i * 3 + 2] = v.z; }
   });
   const frames = [];
-  for (let f = 0; f < VAT_WALK; f++) frames.push(['cammina', f / VAT_WALK * clips.cammina.duration]);
-  for (let f = 0; f < VAT_IDLE; f++) frames.push(['respiro', f / VAT_IDLE * clips.respiro.duration]);
+  // righe: cammina, cammina col carico, respiro, guardarsi intorno
+  for (const cn of ['cammina', 'cammina_carico']) for (let f = 0; f < VAT_WALK; f++) frames.push([cn, f / VAT_WALK * clips[cn].duration]);
+  for (const cn of ['respiro', 'guarda']) for (let f = 0; f < VAT_IDLE; f++) frames.push([cn, f / VAT_IDLE * clips[cn].duration]);
   let cur = 'respiro';
   frames.forEach(([cn, time], row) => {
-    if (cur !== cn) { mixer.stopAllAction(); cur = cn; mixer.clipAction(clips[cn]).play(); }
+    if (cur !== cn) { mixer.stopAllAction(); cur = cn; mixer.clipAction(clips[cn]).play(); }   // stessa clip di riserva: si rivaluta
     mixer.clipAction(clips[cn]).time = time; mixer.update(0); g.scene.updateMatrixWorld(true);
     levels.forEach((l, li) => {
       l.skeleton.update(); const O = out[li];
@@ -823,24 +837,36 @@ function bakeCrowdVAT(g, levels) {
     });
   });
   mixer.stopAllAction();
-  return out.map(O => { const t = new THREE.DataTexture(O.data, O.n, VAT_WALK + VAT_IDLE, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; t.userData.rest = O.rest; return t; });
+  return out.map(O => { const t = new THREE.DataTexture(O.data, O.n, VAT_ROWS, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; t.userData.rest = O.rest; return t; });
 }
-function vatMaterial(mat, tex, k) {
+function vatMaterial(mat, tex, k, tint = false) {
   mat.onBeforeCompile = sh => {
     sh.uniforms.uVat = { value: tex }; sh.uniforms.uVatK = { value: k }; sh.uniforms.uVatT = shared.uTime;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
       attribute float aVid; attribute vec3 aAnim; uniform highp sampler2D uVat; uniform float uVatK; uniform float uVatT;
+      ${tint ? 'attribute float aMask; attribute vec4 aTint; varying float vMask; varying vec4 vTint;' : ''}
       vec3 vatOff() {
-        // aAnim: cicli al secondo, fase, 1 se cammina
-        bool w = aAnim.z > .5;
-        float c = w ? fract(uVatT * aAnim.x + aAnim.y) * ${VAT_WALK}.0 : fract(uVatT * .25 + aAnim.y) * ${VAT_IDLE}.0;
-        float f0 = floor(c), fr = c - f0, n = w ? ${VAT_WALK}.0 : ${VAT_IDLE}.0, base = w ? 0.0 : ${VAT_WALK}.0;
+        // aAnim: cicli al secondo, fase, stile (0 respira, 1 si guarda intorno, 2 cammina, 3 cammina col carico)
+        int st = int(aAnim.z + .5); bool w = st >= 2;
+        float n = w ? ${VAT_WALK}.0 : ${VAT_IDLE}.0;
+        float base = st == 2 ? 0.0 : st == 3 ? ${VAT_WALK}.0 : st == 0 ? ${2 * VAT_WALK}.0 : ${2 * VAT_WALK + VAT_IDLE}.0;
+        float c = fract((w ? uVatT * aAnim.x : uVatT * .25) + aAnim.y) * n;
+        float f0 = floor(c), fr = c - f0;
         int col = int(aVid + .5);
         vec3 a = texelFetch(uVat, ivec2(col, int(base + f0)), 0).xyz, b = texelFetch(uVat, ivec2(col, int(base + mod(f0 + 1.0, n))), 0).xyz;
         return mix(a, b, fr) * uVatK;
-      }`).replace('#include <begin_vertex>', '#include <begin_vertex>\n      transformed += vatOff();');
+      }`).replace('#include <begin_vertex>', `#include <begin_vertex>
+      transformed += vatOff();${tint ? ' vMask = aMask; vTint = aTint;' : ''}`);
+    if (tint) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vMask; varying vec4 vTint;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        // tintura della veste: tinta della persona sulle pieghe originali, solo dove la maschera dice stoffa
+        float lm = dot(diffuseColor.rgb, vec3(.3, .59, .11)), dl = max(dot(vTint.rgb, vec3(.3, .59, .11)), .04);
+        vec3 dyed = vTint.rgb / dl * mix(lm, lm * dl / .55, .6);
+        diffuseColor.rgb = mix(diffuseColor.rgb, dyed, vTint.a * smoothstep(.45, .85, vMask));
+      }`);
   };
-  mat.customProgramCacheKey = () => 'vat'; return mat;
+  mat.customProgramCacheKey = () => tint ? 'vat-tinta' : 'vat'; return mat;
 }
 const dummy = new THREE.Object3D();
 function walkPos(a, t) {
@@ -860,11 +886,13 @@ function placeCrowd(t, walking) {
     dummy.position.set(a.x, heightAt(a.x, a.z), a.z); dummy.rotation.set(0, ry, 0); dummy.scale.setScalar(a.sc); dummy.updateMatrix();
     if (a.lods) {
       const d = camera.position.distanceTo(dummy.position), li = Math.min(a.lods.length - 1, d < CROWD_LOD_D[0] ? 0 : d < CROWD_LOD_D[1] ? 1 : 2), im = a.lods[li];
-      const an = im.geometry.attributes.aAnim; if (an) an.setXYZ(im.count, a.sp / ((a.kid ? .95 : 1.3) * a.sc), (a.ph / 6.283) % 1, mv ? 1 : 0);
+      const an = im.geometry.attributes.aAnim, tn = im.geometry.attributes.aTint;
+      if (an) an.setXYZ(im.count, a.sp / ((a.kid ? .95 : 1.3) * (a.walk2 ? .85 : 1) * a.sc), (a.ph / 6.283) % 1, mv ? (a.walk2 ? 3 : 2) : (a.idle2 ? 1 : 0));
+      if (tn && a.tint) tn.setXYZW(im.count, ...a.tint);
       im.setMatrixAt(im.count++, dummy.matrix);
     }
   }
-  for (const m of crowdMeshes) { m.instanceMatrix.needsUpdate = true; if (m.geometry.attributes.aAnim) m.geometry.attributes.aAnim.needsUpdate = true; }
+  for (const m of crowdMeshes) { m.instanceMatrix.needsUpdate = true; if (m.geometry.attributes.aAnim) m.geometry.attributes.aAnim.needsUpdate = true; if (m.geometry.attributes.aTint) m.geometry.attributes.aTint.needsUpdate = true; }
 }
 placeCrowd(0, false);
 col(92, 129, 8, 38); col(92, 129, -38, -8);
