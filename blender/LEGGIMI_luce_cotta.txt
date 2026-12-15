@@ -7,7 +7,7 @@ se ne accorge, scrive un avviso nella console e torna da solo agli oggetti senza
 1. Aprire il gioco nel browser aggiungendo all'indirizzo  ?esporta-luce
    (per esempio https://mirc94.github.io/uga-dall-egitto/?esporta-luce) e, prima di iniziare la partita,
    premere il pulsante «Esporta per la luce cotta» che compare in alto, poi i due link «Scarica».
-   Si scaricano bake_statico.glb e bake_occlusori.glb.
+   Si scaricano bake_statico.glb, bake_occlusori.glb e bake_ambiente.glb (tutto il fisso, piante e montagne comprese).
 2. Mettere i due file in una cartella e lanciare:  python3 blender/esporta.py --luce CARTELLA
    (circa 30 minuti: rifa' luce cotta e notte, comprime statico.glb e lo verifica; vedi LEGGIMI_export.txt).
    A mano, solo la luce del giorno: python3 blender/luce_cotta.py CARTELLA --samples 64 --res 4096
@@ -17,3 +17,14 @@ Notte di Pasqua (luce calda di lampade, porte e fuochi sul terreno)
 5. Con gli stessi due file:  python3 blender/luce_notte.py CARTELLA --samples 96 --res 4096   (circa 13 minuti)
    Scrive models/env/terreno_notte.webp e js/notte.js (posizione delle braci e scala della luce). Le braci si spostano
    cambiando l'elenco HOUSES/FIRES in cima allo script.
+
+Luce d'ambiente dei personaggi e immagini d'ambiente per zona (blender/luce_ambiente.py)
+6. Con bake_ambiente.glb nella stessa cartella:  python3 blender/esporta.py --luce CARTELLA  (circa 5 minuti in piu').
+   Sonde di luce: 3657 cubetti a 1 m dal suolo (ogni 4 m all'aperto, ogni 60 cm in casa, ogni metro davanti al portico
+   del palazzo), cotti in Cycles con cinque luci separate (cielo, rimbalzi del sole, rimbalzi della luna, lucerna,
+   fuochi): il gioco le mescola con l'ora e le passa a personaggi e folla al posto della luce d'ambiente uguale per tutti.
+   Immagini d'ambiente: una panoramica per zona (cantiere, Gosen, Succot, Etham, Piairot, il passaggio nel mare) senza
+   cielo, in tre passate; il gioco la compone sotto il suo cielo per i riflessi e la luce diffusa degli oggetti fissi.
+   Scrive models/env/sonde.webp, models/env/ambiente_*.webp e js/luce_ambiente.js.
+   Tarature nel gioco (js/luce.js): KSKY (peso del cielo), PANO_K (peso delle panoramiche), AMB_GAIN (schiarita delle
+   ombre sui personaggi, perche' restino leggibili).

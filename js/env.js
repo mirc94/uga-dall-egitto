@@ -103,7 +103,7 @@ export function makeSky(renderer, scene) {
   const mt = new THREE.CanvasTexture(mc); mt.colorSpace = THREE.SRGBColorSpace;
   const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: mt, transparent: true, opacity: 0, fog: false, depthWrite: false }));
   moon.scale.set(260, 260, 1); scene.add(moon);
-  return { sky, U, sunDir, set, bake, stars, moon };
+  return { sky, U, sunDir, set, bake, stars, moon, envScene };
 }
 
 /* =====================================================================

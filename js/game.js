@@ -9,6 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { LUCE_CASA } from './luce_casa.js';
+import { loadLuce, setLuce, probeMaterial, makeAmbUniform, fillAmbUniform, sampleLuce3, zoneEnv, AMB3_VERTEX, AMB3_FRAGMENT_HEAD, AMB3_FRAGMENT } from './luce.js';
 
 /* =====================================================================
    UTILITÀ
@@ -292,6 +293,9 @@ const loadModel = name => (modelCache[name] ??= gltfL.loadAsync(`models/people/$
 
 /* ---------- cielo e luci ---------- */
 const SKY = makeSky(renderer, scene);
+// luce d'ambiente cotta in Blender (blender/luce_ambiente.py): sonde per i personaggi, immagini d'ambiente per zona
+loadLuce(bgManager).catch(e => console.warn('sonde di luce non caricate', e));
+const composeEnv = zoneEnv(SKY.envScene);
 // cielo notturno fotografico (Via Lattea); la luna piena resta davanti (Esodo 12:6)
 const NIGHT = (() => {
   const t = new THREE.TextureLoader(bgManager).load('tex/night_sky.jpg'); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.repeat.x = -1;
@@ -816,6 +820,7 @@ let crowdMesh = null;   // segnala che la folla è pronta
         geo.setAttribute('aVid', new THREE.BufferAttribute(vid, 1));
         geo.setAttribute('aAnim', new THREE.InstancedBufferAttribute(new Float32Array(list.length * 3), 3));
         geo.setAttribute('aTint', new THREE.InstancedBufferAttribute(new Float32Array(list.length * 4), 4));
+        for (const nm of ['aAmbU', 'aAmbD', 'aAmbS']) geo.setAttribute(nm, new THREE.InstancedBufferAttribute(new Float32Array(list.length * 3), 3));
         // maschera delle vesti dal colore dei vertici (blender/scheletro.py)
         const cm = geo.attributes.color, mk = new Float32Array(n);
         for (let q = 0; q < n; q++) mk[q] = cm ? cm.getX(q) : 1;
@@ -873,7 +878,7 @@ function vatMaterial(mat, tex, k, tint = false) {
     sh.uniforms.uVat = { value: tex }; sh.uniforms.uVatK = { value: k }; sh.uniforms.uVatT = shared.uTime;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
       attribute float aVid; attribute vec3 aAnim; uniform highp sampler2D uVat; uniform float uVatK; uniform float uVatT;
-      ${tint ? 'attribute float aMask; attribute vec4 aTint; varying float vMask; varying vec4 vTint;' : ''}
+      ${tint ? 'attribute float aMask; attribute vec4 aTint; varying float vMask; varying vec4 vTint;\n' + AMB3_VERTEX : ''}
       vec3 vatOff() {
         // aAnim: cicli al secondo, fase, stile (0 respira, 1 si guarda intorno, 2 cammina, 3 cammina col carico)
         int st = int(aAnim.z + .5); bool w = st >= 2;
@@ -885,8 +890,9 @@ function vatMaterial(mat, tex, k, tint = false) {
         vec3 a = texelFetch(uVat, ivec2(col, int(base + f0)), 0).xyz, b = texelFetch(uVat, ivec2(col, int(base + mod(f0 + 1.0, n))), 0).xyz;
         return mix(a, b, fr) * uVatK;
       }`).replace('#include <begin_vertex>', `#include <begin_vertex>
-      transformed += vatOff();${tint ? ' vMask = aMask; vTint = aTint;' : ''}`);
-    if (tint) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vMask; varying vec4 vTint;')
+      transformed += vatOff();${tint ? ' vMask = aMask; vTint = aTint; vAmbU = aAmbU; vAmbD = aAmbD; vAmbS = aAmbS;' : ''}`);
+    if (tint) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vMask; varying vec4 vTint;\n' + AMB3_FRAGMENT_HEAD)
+      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + AMB3_FRAGMENT)
       .replace('#include <map_fragment>', `#include <map_fragment>
       {
         // tintura della veste: tinta della persona sulle pieghe originali, solo dove la maschera dice stoffa
@@ -897,7 +903,7 @@ function vatMaterial(mat, tex, k, tint = false) {
   };
   mat.customProgramCacheKey = () => tint ? 'vat-tinta' : 'vat'; return mat;
 }
-const dummy = new THREE.Object3D();
+const dummy = new THREE.Object3D(), AMB9 = new Float32Array(9);
 function walkPos(a, t) {
   const s = Math.max(0, t - a.delay) * a.sp, sx = 129, sz = a.lane, d0 = Math.hypot(sx - a.x0, sz - a.z0);
   if (s <= 0) return [a.x0, a.z0, a.ry0, false];
@@ -916,15 +922,17 @@ function placeCrowd(t, walking) {
     if (a.lods) {
       const d = camera.position.distanceTo(dummy.position), li = Math.min(a.lods.length - 1, d < CROWD_LOD_D[0] ? 0 : d < CROWD_LOD_D[1] ? 1 : 2);
       const rate = a.sp / ((a.kid ? .95 : 1.3) * (a.walk2 ? .85 : 1) * a.sc), ph = (a.ph / 6.283) % 1, st = mv ? (a.walk2 ? 3 : 2) : (a.idle2 ? 1 : 0);
+      const amb = sampleLuce3(a.x, a.z, AMB9) ? AMB9 : null;
       for (const im of a.lods[li]) {
-        const an = im.geometry.attributes.aAnim, tn = im.geometry.attributes.aTint;
+        const G = im.geometry.attributes, an = G.aAnim, tn = G.aTint;
         if (an) an.setXYZ(im.count, rate, ph, st);
         if (tn && a.tint) tn.setXYZW(im.count, ...a.tint);
+        if (amb && G.aAmbU) { G.aAmbU.setXYZ(im.count, amb[0], amb[1], amb[2]); G.aAmbD.setXYZ(im.count, amb[3], amb[4], amb[5]); G.aAmbS.setXYZ(im.count, amb[6], amb[7], amb[8]); }
         im.setMatrixAt(im.count++, dummy.matrix);
       }
     }
   }
-  for (const m of crowdMeshes) { m.instanceMatrix.needsUpdate = true; if (m.geometry.attributes.aAnim) m.geometry.attributes.aAnim.needsUpdate = true; if (m.geometry.attributes.aTint) m.geometry.attributes.aTint.needsUpdate = true; }
+  for (const m of crowdMeshes) { m.instanceMatrix.needsUpdate = true; for (const nm of ['aAnim', 'aTint', 'aAmbU', 'aAmbD', 'aAmbS']) if (m.geometry.attributes[nm]) m.geometry.attributes[nm].needsUpdate = true; }
 }
 placeCrowd(0, false);
 col(92, 129, 8, 38); col(92, 129, -38, -8);
@@ -963,6 +971,7 @@ function stepPeople(dt) {
     // da lontano l'animazione si aggiorna meno spesso
     A.acc += dt; const every = d < 30 ? 0 : d < 60 ? .05 : .12;
     if (A.acc >= every) { A.mixer.update(A.acc); A.acc = 0; }
+    if (p.userData.amb && (d < 60 || !p.userData.amb.on.value)) fillAmbUniform(p.userData.amb, p.position.x, p.position.z);
   }
 }
 function walkPath(A, dt) {
@@ -1005,8 +1014,10 @@ function person(spec) {
     } else for (const q of p0) { q.geometry.computeBoundingBox(); bb.union(q.geometry.boundingBox.clone().applyMatrix4(q.matrixWorld)); }
     const k = (spec.h || 1.75) / (bb.max.y - bb.min.y);
     m.scale.setScalar(k); m.position.set(-(bb.min.x + bb.max.x) / 2 * k, -bb.min.y * k, -(bb.min.z + bb.max.z) / 2 * k);
+    const amb = makeAmbUniform(); p.userData.amb = amb;
     m.traverse(o => { if (o.isMesh) {
-      o.castShadow = o.receiveShadow = true; o.userData.person = spec; personMeshes.push(o); if (o.material) o.material.envMapIntensity = .9;
+      o.castShadow = o.receiveShadow = true; o.userData.person = spec; personMeshes.push(o);
+      if (o.material) { o.material = probeMaterial(o.material.clone(), amb); o.material.envMapIntensity = .9; }   // luce d'ambiente dalle sonde
       // sfera di taglio dalla posa di riposo, un po' piu' larga per braccia e bastone alzati
       if (o.isSkinnedMesh) { o.geometry.computeBoundingSphere(); o.boundingSphere = o.geometry.boundingSphere.clone(); o.boundingSphere.radius *= 1.4; }
     } });
@@ -1247,6 +1258,12 @@ function endIntro() {
   if (!intro) return; P.yaw = intro.yaw; P.pitch = intro.pitch; intro = null;
   document.body.classList.remove('cine'); $('caption').classList.remove('show');
   $('hud').style.display = 'flex'; $('where').style.display = 'block'; $('pad').style.display = 'block'; $('cross').style.display = 'block';
+}
+// zona dell'immagine d'ambiente: dove sta la camera (nel finale la camera e' al mare); con le acque aperte, il passaggio
+function envZone() {
+  const x = camera.position.x;
+  if (finale && finale.t > 9 && x > 120) return 'mare';
+  return x < -30 ? 'ramses' : x < 38 ? 'gosen' : x < 72 ? 'succot' : x < 97 ? 'etham' : 'piairot';
 }
 function zoneName() {
   if (inHouse()) return 'Gosen · in casa';
@@ -1671,24 +1688,46 @@ function stepNight(t) {
 }
 
 // per rifare la luce cotta: aprire il gioco con ?esporta-luce e premere il pulsante che compare in alto (prima di iniziare la partita):
-// scarica bake_statico.glb e bake_occlusori.glb per blender/luce_cotta.py
+// scarica bake_statico.glb e bake_occlusori.glb per blender/luce_cotta.py, e bake_ambiente.glb per blender/luce_ambiente.py
+// (sonde di luce per i personaggi e immagini d'ambiente per zona: tutto il fisso, piante e montagne comprese)
+async function exportBake(kind) {
+  const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js'); placeKit.freeze = true; placeKit(true); scene.updateMatrixWorld(true);
+  const root = new THREE.Scene(), put = (o, name) => { const c = o.clone(true); o.matrixWorld.decompose(c.position, c.quaternion, c.scale); c.name = name; root.add(c); };
+  if (kind === 'statico') { STATIC.forEach(([m, k], i) => { const v = m.visible; m.visible = true; m.material.name = k; put(m, `S|${i}|${k}`); m.visible = v; }); root.userData.oggetti = STATIC.length; }
+  else if (kind === 'occlusori') scene.traverse(o => { if (/^(K\||E\||TERRENO$|casa$|porta$)/.test(o.name)) put(o, o.name); });
+  else {
+    // ambiente: ogni mesh fissa visibile con un materiale normale; fuori persone, folla, animali, cielo, acqua, effetti
+    const skip = new Set();
+    const mark = o => o && o.traverse(x => skip.add(x));
+    people.forEach(mark); crowdMeshes.forEach(mark); (animals?.meshes || []).forEach(mark); mark(names); stations.forEach(s => mark(s.g)); mark(pillar); mark(NIGHT);
+    const visible = o => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
+    let n = 0;
+    scene.traverse(o => {
+      if (!o.isMesh || skip.has(o) || !visible(o)) return;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!m || !(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial) || m.blending === THREE.AdditiveBlending) return;
+      if (o.isInstancedMesh && o.count === 0) return;
+      put(o, (o.name || 'A') + '|' + (n++));
+    });
+    root.userData.oggetti = n;
+  }
+  const res = await new GLTFExporter().parseAsync(root, { binary: true, maxTextureSize: kind === 'ambiente' ? 128 : 64 });
+  placeKit.freeze = false; return res;
+}
 if (location.search.includes('esporta-luce')) {
+  window.__esportaBake = exportBake;
   const btn = document.createElement('button'); btn.textContent = 'Esporta per la luce cotta';
   btn.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:99;padding:10px 16px;font:600 15px sans-serif';
   document.body.appendChild(btn);
   btn.onclick = async () => {
     btn.textContent = 'Esportazione in corso...';
-    const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js'); placeKit.freeze = true; placeKit(true); scene.updateMatrixWorld(true);
-    for (const kind of ['statico', 'occlusori']) {
-      const root = new THREE.Scene(), put = (o, name) => { const c = o.clone(true); o.matrixWorld.decompose(c.position, c.quaternion, c.scale); c.name = name; root.add(c); };
-      if (kind === 'statico') { STATIC.forEach(([m, k], i) => { const v = m.visible; m.visible = true; m.material.name = k; put(m, `S|${i}|${k}`); m.visible = v; }); root.userData.oggetti = STATIC.length; }
-      else scene.traverse(o => { if (/^(K\||E\||TERRENO$|casa$|porta$)/.test(o.name)) put(o, o.name); });
-      const res = await new GLTFExporter().parseAsync(root, { binary: true, maxTextureSize: 64 });
+    for (const [i, kind] of ['statico', 'occlusori', 'ambiente'].entries()) {
+      const res = await exportBake(kind);
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([res])); a.download = `bake_${kind}.glb`; a.textContent = `Scarica bake_${kind}.glb`;
-      a.style.cssText = `position:fixed;top:${kind === 'statico' ? 60 : 100}px;left:50%;transform:translateX(-50%);z-index:99;padding:8px 14px;background:#F3E9D2;color:#3E342B;font:600 15px sans-serif;border-radius:8px`;
+      a.style.cssText = `position:fixed;top:${60 + i * 40}px;left:50%;transform:translateX(-50%);z-index:99;padding:8px 14px;background:#F3E9D2;color:#3E342B;font:600 15px sans-serif;border-radius:8px`;
       document.body.appendChild(a);   // un clic per file: i browser bloccano i download partiti da soli
     }
-    btn.textContent = 'Pronti: scarica i due file'; placeKit.freeze = false;
+    btn.textContent = 'Pronti: scarica i tre file';
   };
 }
 
@@ -1709,6 +1748,12 @@ function loop() {
   const lampOn = phaseNow() !== 'day' || inside ? 1 : 0;
   houseLamp.intensity += ((lampOn ? 22 + Math.sin(t * 11) * 2 + Math.sin(t * 7.3) * 1.5 : 0) - houseLamp.intensity) * Math.min(1, dt * 6);
   LM.night.value = THREE.MathUtils.clamp((.28 - L.hemiI) / .14, 0, 1);   // segue la transizione della luce della scena
+  const LUCE = { sunColor: L.sun, sunI: L.sunI, night: LM.night.value, skyColor: L.hs, hemiI: L.hemiI, lampColor: houseLamp.color, lampI: houseLamp.intensity };
+  setLuce(LUCE);
+  if (performance.now() - (composeEnv.last || 0) > 500) {
+    composeEnv.last = performance.now();
+    if (composeEnv(envZone(), { ...LUCE, dim: 1 - .7 * insideK })) SKY.bake();
+  }
   LM.gain.value = THREE.MathUtils.lerp(L.hemiI / .45, 1, LM.night.value);
   stepNight(performance.now() / 1000);
   if (!placeKit.freeze && performance.now() - (placeKit.last || 0) > 400) { placeKit.last = performance.now(); placeKit(); }

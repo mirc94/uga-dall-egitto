@@ -72,6 +72,9 @@ voce('statico', comando=lambda: [PY, B('luce_cotta.py'), A.luce], richiede='luce
      uscite=[R('models', 'env', 'statico_ao.webp'), R('models', 'env', 'terreno_ao.webp')], minuti=15)
 voce('notte', comando=lambda: [PY, B('luce_notte.py'), A.luce], richiede='luce', ingressi=lambda: [os.path.join(A.luce, 'bake_statico.glb'), os.path.join(A.luce, 'bake_occlusori.glb')],
      dipende=[B('luce_notte.py')], uscite=[R('models', 'env', 'terreno_notte.webp'), R('js', 'notte.js')], minuti=13)
+voce('luce_ambiente', comando=lambda: [PY, B('luce_ambiente.py'), A.luce], richiede='luce', ingressi=lambda: [os.path.join(A.luce, 'bake_ambiente.glb')],
+     dipende=[B('luce_ambiente.py'), B('mare_diviso_raw.glb'), R('js', 'notte.js')],
+     uscite=[R('models', 'env', 'sonde.webp'), R('js', 'luce_ambiente.js')] + [R('models', 'env', f'ambiente_{z}.webp') for z in ('ramses', 'gosen', 'succot', 'etham', 'piairot', 'mare')], minuti=5)
 voce('regia', comando=lambda: [PY, B('regia_zone.py'), A.scena], richiede='scena', ingressi=lambda: [A.scena],
      dipende=[B('regia_zone.py')], uscite=[R('js', 'regia.js')], minuti=20)
 
