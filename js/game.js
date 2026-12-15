@@ -1436,18 +1436,27 @@ const STATIC = staticMeshes();
   }).catch(e => console.warn('luce cotta non caricata', e));
 }
 
-// per rifare la luce cotta: aprire il gioco con ?esporta-luce e premere E: scarica bake_statico.glb e bake_occlusori.glb per blender/luce_cotta.py
-if (location.search.includes('esporta-luce')) addEventListener('keydown', async e => {
-  if (e.key !== 'e' && e.key !== 'E') return;
-  const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js'); scene.updateMatrixWorld(true);
-  for (const kind of ['statico', 'occlusori']) {
-    const root = new THREE.Scene(), put = (o, name) => { const c = o.clone(true); o.matrixWorld.decompose(c.position, c.quaternion, c.scale); c.name = name; root.add(c); };
-    if (kind === 'statico') { STATIC.forEach(([m, k], i) => { const v = m.visible; m.visible = true; m.material.name = k; put(m, `S|${i}|${k}`); m.visible = v; }); root.userData.oggetti = STATIC.length; }
-    else scene.traverse(o => { if (/^(K\||E\||TERRENO$|casa$|porta$)/.test(o.name)) put(o, o.name); });
-    const res = await new GLTFExporter().parseAsync(root, { binary: true, maxTextureSize: 64 });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([res])); a.download = `bake_${kind}.glb`; a.click();
-  }
-});
+// per rifare la luce cotta: aprire il gioco con ?esporta-luce e premere il pulsante che compare in alto (prima di iniziare la partita):
+// scarica bake_statico.glb e bake_occlusori.glb per blender/luce_cotta.py
+if (location.search.includes('esporta-luce')) {
+  const btn = document.createElement('button'); btn.textContent = 'Esporta per la luce cotta';
+  btn.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:99;padding:10px 16px;font:600 15px sans-serif';
+  document.body.appendChild(btn);
+  btn.onclick = async () => {
+    btn.textContent = 'Esportazione in corso...';
+    const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js'); scene.updateMatrixWorld(true);
+    for (const kind of ['statico', 'occlusori']) {
+      const root = new THREE.Scene(), put = (o, name) => { const c = o.clone(true); o.matrixWorld.decompose(c.position, c.quaternion, c.scale); c.name = name; root.add(c); };
+      if (kind === 'statico') { STATIC.forEach(([m, k], i) => { const v = m.visible; m.visible = true; m.material.name = k; put(m, `S|${i}|${k}`); m.visible = v; }); root.userData.oggetti = STATIC.length; }
+      else scene.traverse(o => { if (/^(K\||E\||TERRENO$|casa$|porta$)/.test(o.name)) put(o, o.name); });
+      const res = await new GLTFExporter().parseAsync(root, { binary: true, maxTextureSize: 64 });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([res])); a.download = `bake_${kind}.glb`; a.textContent = `Scarica bake_${kind}.glb`;
+      a.style.cssText = `position:fixed;top:${kind === 'statico' ? 60 : 100}px;left:50%;transform:translateX(-50%);z-index:99;padding:8px 14px;background:#F3E9D2;color:#3E342B;font:600 15px sans-serif;border-radius:8px`;
+      document.body.appendChild(a);   // un clic per file: i browser bloccano i download partiti da soli
+    }
+    btn.textContent = 'Pronti: scarica i due file';
+  };
+}
 
 let lastPhaseCheck = 0;
 function loop() {

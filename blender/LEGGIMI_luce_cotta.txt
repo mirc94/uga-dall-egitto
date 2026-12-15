@@ -5,7 +5,8 @@ pozzo, mattoni...), oppure case del kit, case egiziane o il terreno. Se gli ogge
 se ne accorge, scrive un avviso nella console e torna da solo agli oggetti senza luce cotta.
 
 1. Aprire il gioco nel browser aggiungendo all'indirizzo  ?esporta-luce
-   (per esempio https://mirc94.github.io/uga-dall-egitto/?esporta-luce), avviare la partita e premere E.
+   (per esempio https://mirc94.github.io/uga-dall-egitto/?esporta-luce) e, prima di iniziare la partita,
+   premere il pulsante «Esporta per la luce cotta» che compare in alto, poi i due link «Scarica».
    Si scaricano bake_statico.glb e bake_occlusori.glb.
 2. Mettere i due file in una cartella e lanciare:  python3 blender/luce_cotta.py CARTELLA --samples 64 --res 4096
    (circa 15 minuti; con --solo-terreno rifa' solo il terreno).
