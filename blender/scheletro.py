@@ -18,6 +18,8 @@
 import bpy, bmesh, sys, os, math
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from esporta_lib import esporta
 
 NAME, DIR = sys.argv[-2], sys.argv[-1]
 FPS = 30
@@ -121,6 +123,15 @@ if 'cut' in C:
         for m in L.data.materials:
             if m: m.use_backface_culling = False     # i bordi aperti del velo non lasciano vedere attraverso
     V0 = np.array([v.co[:] for v in o0.data.vertices])
+# misure in metri: ogni personaggio esce alla sua altezza vera (cima della testa, o del bastone se e' piu' alto),
+# la stessa che il gioco usa come h; le misure di riferimento restano frazioni dell'altezza
+ALT = {'mose': 1.76, 'aronne': 1.75, 'padre': 1.93, 'madre': 1.62, 'figlio': 1.28, 'schiavo1': 1.72, 'schiavo2': 1.70, 'schiavo3': 1.74,
+       'soprintendente': 1.74, 'pastore': 1.75, 'capofamiglia': 1.76, 'donna': 1.60, 'miriam': 1.60,
+       'c_schiavo1': 1.72, 'c_schiavo2': 1.70, 'c_pastore': 1.74, 'c_capofamiglia': 1.75, 'c_donna': 1.60, 'c_figlio': 1.28, 'c_miriam': 1.56}
+_s = ALT[NAME] / float(V0[:, 2].max() - V0[:, 2].min())
+for L in lods: L.data.transform(Matrix.Scale(_s, 4)); L.data.update()
+CX, CY, Z0, H = CX * _s, CY * _s, Z0 * _s, H * _s; V0 = V0 * _s
+print(f'  scala {_s:.3f}: altezza {ALT[NAME]} m')
 T = C['T']; kid = C.get('kid', False)
 
 # ---------- scheletro ----------
@@ -495,6 +506,7 @@ for pb in rig.pose.bones: pb.rotation_quaternion = Quaternion(); pb.location = V
 if C.get('crowd'):
     # maschera delle vesti nel colore dei vertici (rosso): 1 = stoffa da tingere, 0 = pelle, capelli, oggetti.
     # Pelle = colore da pelle sulle ossa di testa, mani, avambracci e piedi; gli oggetti hanno il loro osso.
+    SKIN = None
     skin_bones = {'head', 'neck', 'hand.L', 'hand.R', 'forearm.L', 'forearm.R', 'upper_arm.L', 'upper_arm.R', 'foot.L', 'foot.R', 'shin.L', 'shin.R', 'thigh.L', 'thigh.R'}
     for L in lods:
         me = L.data; nv = len(me.vertices)
@@ -520,7 +532,8 @@ if C.get('crowd'):
         zf = (P[:, 2] - Z0) / (T * H)
         face = np.array([d == 'head' for d in dom]) & (Nn[:, 1] < -.5) & (np.abs(P[:, 0] - cxb) < .03 * H) & (zf > (.81 if kid else .875)) & (zf < (.9 if kid else .94))
         ref = col[face]
-        sk = np.median(ref, 0) if len(ref) > 5 else np.array([.6, .42, .32])
+        if L is lods[0] or SKIN is None: SKIN = np.median(ref, 0) if len(ref) > 5 else np.array([.6, .42, .32])   # i livelli piu' leggeri usano la pelle del lod0
+        sk = SKIN
         # confronto sulla cromaticita' (r, g normalizzati): luce e occlusione cotte nel colore non contano
         def chrom(c): c = np.atleast_2d(c); return c[:, :2] / np.maximum(c.sum(1, keepdims=True), .02)
         dist = np.linalg.norm(chrom(col) - chrom(sk), axis=1)
@@ -541,10 +554,6 @@ if C.get('crowd'):
 
 out = os.path.join(DIR, NAME + '_rig')
 bpy.ops.wm.save_as_mainfile(filepath=out + '.blend')
-for x in bpy.data.objects: x.select_set(False)
-rig.select_set(True)
-for L in lods: L.select_set(True)
-bpy.ops.export_scene.gltf(filepath=out + '.glb', export_format='GLB', use_selection=True, export_apply=False,
-                          export_skins=True, export_animations=True, export_animation_mode='ACTIONS', export_force_sampling=True,
-                          export_frame_step=1, export_def_bones=False, export_vertex_color='ACTIVE' if C.get('crowd') else 'MATERIAL', export_image_format='WEBP', export_yup=True)
+esporta(out + '.glb', [rig] + lods, texture='WEBP', qualita=75, pelli=True, colori='ACTIVE' if C.get('crowd') else 'NONE',
+        altezza=(ALT[NAME] * .97, ALT[NAME] * 1.03))
 print('FATTO', NAME, 'ossa', len(B), 'clip', [a.name for a in clips])

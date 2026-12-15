@@ -1,10 +1,11 @@
+strumenti/node_modules
+esporta_cache.json
+__pycache__
+*.blend1
+*_raw.glb
+*_raw.json
 bake/
 anteprime/
-casa_israelita_raw.glb
-*.blend1
-kit_ambienti_raw.glb
 storyboard/
-regia_zone.blend
 luce_notte.blend
-luce_cotta.blend
-statico_raw.glb
+regia_zone.blend

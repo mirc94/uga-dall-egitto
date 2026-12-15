@@ -6,6 +6,7 @@
 # Uso:  python3 luce_cotta.py CARTELLA_DEI_GLB [--samples 64] [--res 4096]
 import bpy, sys, os, math, time
 import numpy as np, cv2
+from esporta_lib import esporta
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(os.path.dirname(HERE), 'models', 'env')
 SRC = next((a for a in sys.argv[1:] if os.path.isdir(a)), '/home/claude')
 def arg(n, d): return int(sys.argv[sys.argv.index(n) + 1]) if n in sys.argv else d
@@ -71,9 +72,7 @@ if '--solo-terreno' not in sys.argv: save(bake(st, RES, RES, 1.5, 'statico_ao'),
 TW = RES; TH = int(RES * AH / AW) // 4 * 4
 save(bake(terr, TW, TH, 3.0, 'terreno_ao'), os.path.join(OUT, 'terreno_ao.webp'), lift=.05)
 
-bpy.ops.object.select_all(action='DESELECT'); st.select_set(True)
-bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, 'statico_raw.glb'), use_selection=True, export_format='GLB', export_image_format='NONE',
-                          export_texcoords=True, export_normals=True, export_materials='EXPORT', export_extras=True, export_yup=True)
+esporta(os.path.join(HERE, 'statico_raw.glb'), [st], texture='NONE', colori='NONE', applica=False)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, 'luce_cotta.blend'))
 print('fatto')
 # Nota: i due GLB d'ingresso si ottengono dal gioco in un browser, con la funzione di esportazione descritta in blender/LEGGIMI_luce_cotta.txt

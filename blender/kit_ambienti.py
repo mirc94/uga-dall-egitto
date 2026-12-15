@@ -7,6 +7,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit_lib import *
 from mathutils import Vector, Matrix, noise
+from esporta_lib import crea_lod, esporta
 
 ARGS = sys.argv
 def arg(n, d): return int(ARGS[ARGS.index(n) + 1]) if n in ARGS else d
@@ -347,11 +348,11 @@ if BAKE:
 
 # =============================================================== EXPORT
 for n in names: VARIANTS[n].location = (0, 0, 0)
-bpy.ops.object.select_all(action='DESELECT')
-for n in names: VARIANTS[n].select_set(True)
-bpy.ops.export_scene.gltf(filepath=os.path.join(HERE, 'kit_ambienti_raw.glb'), use_selection=True, export_format='GLB', export_image_format='NONE',
-                          export_texcoords=True, export_normals=True, export_apply=True, export_yup=True, export_materials='EXPORT',
-                          export_vertex_color='ACTIVE', export_extras=True)
+# livello di dettaglio <variante>__lod1 (30 % dei triangoli) solo per case e tende, ripetute e viste da lontano:
+# recinto e magazzino sono pezzi unici e un secondo livello costerebbe piu' da scaricare di quanto fa risparmiare
+lods = [l for n in names if n.startswith(('casa_', 'tenda_')) for l in crea_lod(VARIANTS[n], rapporti=(.3,))]
+esporta(os.path.join(HERE, 'kit_ambienti_raw.glb'), [VARIANTS[n] for n in names] + lods, texture='NONE', colori='ACTIVE')
+for l in lods: bpy.data.objects.remove(l)
 for i, n in enumerate(names): VARIANTS[n].location = ((i % 4) * 30, (i // 4) * 30, 0)
 ground.hide_viewport = ground.hide_render = True
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, 'kit_ambienti.blend'), relative_remap=True)

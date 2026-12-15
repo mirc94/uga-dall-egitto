@@ -1,0 +1,460 @@
+{
+ "atlante": {
+  "sorgente": "blender/atlante_texture.py",
+  "aggiornato": "2026-12-15 11:54",
+  "uscite": [
+   "js/atlante.js",
+   "tex/atlante_colore_1k.webp"
+  ]
+ },
+ "carte_piante": {
+  "sorgente": "blender/carte_piante.py",
+  "aggiornato": "2026-12-15 11:54",
+  "uscite": [
+   "tex/orzo.png",
+   "tex/canne.png"
+  ]
+ },
+ "casa_israelita": {
+  "sorgente": "blender/casa_israelita.py",
+  "aggiornato": "2026-12-15 11:54",
+  "file": "models/env/casa_israelita.glb",
+  "kB": 302,
+  "kB_grezzo": 765,
+  "triangoli_per_lod": [
+   12930
+  ],
+  "clip": {},
+  "avvisi": [],
+  "uscite": [
+   "models/env/casa_israelita_giorno.webp",
+   "models/env/casa_israelita_notte.webp",
+   "js/luce_casa.js"
+  ]
+ },
+ "kit_ambienti": {
+  "sorgente": "blender/kit_ambienti.py",
+  "aggiornato": "2026-12-15 11:53",
+  "file": "models/env/kit_ambienti.glb",
+  "kB": 1043,
+  "kB_grezzo": 2508,
+  "triangoli_per_lod": [
+   29870,
+   3696
+  ],
+  "clip": {},
+  "avvisi": [],
+  "uscite": [
+   "models/env/kit_ambienti_ao.webp"
+  ]
+ },
+ "personaggio:aronne": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:58",
+  "file": "models/people/aronne.glb",
+  "kB": 664,
+  "kB_grezzo": 1218,
+  "triangoli_per_lod": [
+   12028,
+   3848,
+   1202
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.751,
+  "uscite": []
+ },
+ "personaggio:c_capofamiglia": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:59",
+  "file": "models/people/c_capofamiglia.glb",
+  "kB": 435,
+  "kB_grezzo": 806,
+  "triangoli_per_lod": [
+   5000,
+   1600,
+   500
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "cammina_carico": 1.067,
+   "guarda": 4,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.751,
+  "uscite": []
+ },
+ "personaggio:c_donna": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:59",
+  "file": "models/people/c_donna.glb",
+  "kB": 439,
+  "kB_grezzo": 821,
+  "triangoli_per_lod": [
+   4998,
+   1598,
+   498
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "cammina_carico": 1.067,
+   "guarda": 4,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.601,
+  "uscite": []
+ },
+ "personaggio:c_figlio": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:59",
+  "file": "models/people/c_figlio.glb",
+  "kB": 398,
+  "kB_grezzo": 780,
+  "triangoli_per_lod": [
+   4998,
+   1598,
+   498
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "cammina_carico": 1.067,
+   "guarda": 4,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.278,
+  "uscite": []
+ },
+ "personaggio:c_miriam": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:59",
+  "file": "models/people/c_miriam.glb",
+  "kB": 310,
+  "kB_grezzo": 555,
+  "triangoli_per_lod": [
+   4176,
+   1336,
+   416
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "cammina_carico": 1.067,
+   "guarda": 4,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.56,
+  "uscite": []
+ },
+ "personaggio:c_pastore": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:59",
+  "file": "models/people/c_pastore.glb",
+  "kB": 333,
+  "kB_grezzo": 599,
+  "triangoli_per_lod": [
+   4396,
+   1405,
+   437
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "cammina_carico": 1.067,
+   "guarda": 4,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.739,
+  "uscite": []
+ },
+ "personaggio:c_schiavo1": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:59",
+  "file": "models/people/c_schiavo1.glb",
+  "kB": 323,
+  "kB_grezzo": 579,
+  "triangoli_per_lod": [
+   4466,
+   1452,
+   478
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "cammina_carico": 1.067,
+   "guarda": 4,
+   "porta_mattoni": 1.2,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.72,
+  "uscite": []
+ },
+ "personaggio:c_schiavo2": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:59",
+  "file": "models/people/c_schiavo2.glb",
+  "kB": 335,
+  "kB_grezzo": 587,
+  "triangoli_per_lod": [
+   4126,
+   1344,
+   444
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "cammina_carico": 1.067,
+   "guarda": 4,
+   "porta_mattoni": 1.2,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.701,
+  "uscite": []
+ },
+ "personaggio:capofamiglia": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:59",
+  "file": "models/people/capofamiglia.glb",
+  "kB": 911,
+  "kB_grezzo": 1823,
+  "triangoli_per_lod": [
+   16000,
+   5120,
+   1600
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.761,
+  "uscite": []
+ },
+ "personaggio:donna": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:59",
+  "file": "models/people/donna.glb",
+  "kB": 864,
+  "kB_grezzo": 1740,
+  "triangoli_per_lod": [
+   15999,
+   5119,
+   1599
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.602,
+  "uscite": []
+ },
+ "personaggio:figlio": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:58",
+  "file": "models/people/figlio.glb",
+  "kB": 837,
+  "kB_grezzo": 1751,
+  "triangoli_per_lod": [
+   16000,
+   5120,
+   1600
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.278,
+  "uscite": []
+ },
+ "personaggio:madre": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:58",
+  "file": "models/people/madre.glb",
+  "kB": 855,
+  "kB_grezzo": 1595,
+  "triangoli_per_lod": [
+   13615,
+   4284,
+   1476
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "impasta": 1.6,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.62,
+  "uscite": []
+ },
+ "personaggio:miriam": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:59",
+  "file": "models/people/miriam.glb",
+  "kB": 698,
+  "kB_grezzo": 1418,
+  "triangoli_per_lod": [
+   15210,
+   4866,
+   1520
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.6,
+  "uscite": []
+ },
+ "personaggio:mose": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:58",
+  "file": "models/people/mose.glb",
+  "kB": 866,
+  "kB_grezzo": 1713,
+  "triangoli_per_lod": [
+   15999,
+   5119,
+   1599
+  ],
+  "clip": {
+   "alza_bastone": 2,
+   "cammina": 1.067,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.761,
+  "uscite": []
+ },
+ "personaggio:padre": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:58",
+  "file": "models/people/padre.glb",
+  "kB": 700,
+  "kB_grezzo": 1707,
+  "triangoli_per_lod": [
+   17430,
+   7252,
+   3960
+  ],
+  "clip": {
+   "agnello": 4,
+   "cammina": 1.067,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.931,
+  "uscite": []
+ },
+ "personaggio:pastore": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:59",
+  "file": "models/people/pastore.glb",
+  "kB": 688,
+  "kB_grezzo": 1325,
+  "triangoli_per_lod": [
+   13778,
+   4408,
+   1376
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.754,
+  "uscite": []
+ },
+ "personaggio:schiavo1": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:58",
+  "file": "models/people/schiavo1.glb",
+  "kB": 621,
+  "kB_grezzo": 1196,
+  "triangoli_per_lod": [
+   13074,
+   4208,
+   1338
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "porta_mattoni": 1.2,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.719,
+  "uscite": []
+ },
+ "personaggio:schiavo2": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:58",
+  "file": "models/people/schiavo2.glb",
+  "kB": 632,
+  "kB_grezzo": 1289,
+  "triangoli_per_lod": [
+   14244,
+   4582,
+   1456
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "porta_mattoni": 1.2,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.701,
+  "uscite": []
+ },
+ "personaggio:schiavo3": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:59",
+  "file": "models/people/schiavo3.glb",
+  "kB": 777,
+  "kB_grezzo": 1530,
+  "triangoli_per_lod": [
+   15760,
+   5069,
+   1613
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "porta_mattoni": 1.2,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.741,
+  "uscite": []
+ },
+ "personaggio:soprintendente": {
+  "sorgente": "blender/scheletro.py",
+  "aggiornato": "2026-12-15 11:59",
+  "file": "models/people/soprintendente.glb",
+  "kB": 623,
+  "kB_grezzo": 1233,
+  "triangoli_per_lod": [
+   13467,
+   4296,
+   1346
+  ],
+  "clip": {
+   "cammina": 1.067,
+   "respiro": 4
+  },
+  "avvisi": [],
+  "altezza_m": 1.74,
+  "uscite": []
+ },
+ "terreno": {
+  "sorgente": "blender/terreno.py",
+  "aggiornato": "2026-12-15 11:54",
+  "uscite": [
+   "models/env/terreno.bin"
+  ]
+ }
+}

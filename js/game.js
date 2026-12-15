@@ -8,6 +8,7 @@ import { NOTTE } from './notte.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { LUCE_CASA } from './luce_casa.js';
 
 /* =====================================================================
    UTILITÀ
@@ -554,7 +555,7 @@ const HOUSE = { x0: 14, x1: 22, z0: -3.2, z1: 3.2, dx0: 17.5, dx1: 18.5 };
 const doorPivot = new THREE.Group();
 const bloodMarks = [];
 let houseLamp, lampFlame;
-const LM = { night: { value: 0 }, gain: { value: 1 }, max: { value: new THREE.Vector2(1.3641 * .9, .5381 * 1.6) } };
+const LM = { night: { value: 0 }, gain: { value: 1 }, max: { value: new THREE.Vector2(LUCE_CASA.giorno * .9, LUCE_CASA.notte * 1.6) } };   // massimi da blender/lightmap_post.py
 {
   const { x0, x1, z0, z1, dx0, dx1 } = HOUSE, cx = 18;
   const HROOT = new THREE.Group(); HROOT.position.set(cx, 0, 0); scene.add(HROOT);
@@ -687,14 +688,38 @@ const fires = [];
     for (const [name, list] of Object.entries(by)) {
       const root = g.scene.getObjectByName(name); if (!root) { console.warn('kit: manca', name); continue; }
       const mats = list.map(([, x, z, ry, s = 1]) => { d.position.set(x, heightAt(x, z) - .02, z); d.rotation.set(0, ry, 0); d.scale.setScalar(s); d.updateMatrix(); return d.matrix.clone(); });
-      root.traverse(o => {
-        if (!o.isMesh) return;
-        const local = o.matrixWorld.clone(), im = new THREE.InstancedMesh(o.geometry, kitMat(o.material.name), list.length);
-        mats.forEach((m, i) => im.setMatrixAt(i, m.clone().multiply(local)));
-        im.name = 'K|' + name; im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
+      // livelli di dettaglio esportati da blender/esporta_lib.py: <nome>__lod1, <nome>__lod2
+      const roots = [root, g.scene.getObjectByName(name + '__lod1'), g.scene.getObjectByName(name + '__lod2')].filter(Boolean);
+      const set = { pos: list.map(([, x, z]) => new THREE.Vector2(x, z)), levels: [] };
+      roots.forEach((r, li) => {
+        const lv = [];
+        r.traverse(o => {
+          if (!o.isMesh) return;
+          const local = o.matrixWorld.clone(), im = new THREE.InstancedMesh(o.geometry, kitMat(o.material.name), list.length);
+          const M = mats.map(m => m.clone().multiply(local)); M.forEach((m, i) => im.setMatrixAt(i, m));
+          im.name = (li ? 'KL|' : 'K|') + name; im.castShadow = li < 2; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
+          lv.push({ im, M });
+        });
+        set.levels.push(lv);
       });
+      KIT_SETS.push(set);
     }
+    placeKit();
   }).catch(e => console.error(e));
+}
+// ogni casa del kit al livello giusto per la distanza dalla camera (tutto al livello 0 per l'esportazione della luce cotta)
+const KIT_SETS = [], KIT_LOD_D = [32, 75];
+function placeKit(all0 = false) {
+  const cx = camera.position.x, cz = camera.position.z;
+  for (const set of KIT_SETS) {
+    const n = set.levels.length, cnt = new Array(n).fill(0);
+    set.pos.forEach((p, i) => {
+      const d = Math.hypot(p.x - cx, p.y - cz), li = all0 ? 0 : Math.min(n - 1, d < KIT_LOD_D[0] ? 0 : d < KIT_LOD_D[1] ? 1 : 2);
+      for (const { im, M } of set.levels[li]) im.setMatrixAt(cnt[li], M[i]);
+      cnt[li]++;
+    });
+    set.levels.forEach((lv, li) => lv.forEach(({ im }) => { im.count = cnt[li]; im.instanceMatrix.needsUpdate = true; }));
+  }
 }
 // torre di Mìgdol (Esodo 14:2)
 bx(6, 13, 6, MAT.brick, 112, 6.5, 52); for (let i = 0; i < 8; i++) bx(1.1, 1.2, 1.1, MAT.brick, 109.5 + (i % 4) * 1.66, 13.6, i < 4 ? 49.5 : 54.5);
@@ -767,19 +792,21 @@ let crowdMesh = null;   // segnala che la folla è pronta
     };
     gs.forEach((g, vi) => {
       if (!g) return; g.scene.updateMatrixWorld(true);
-      const levels = [];
-      for (const n of ['lod0', 'lod1', 'lod2']) { const o = g.scene.getObjectByName(n); let mesh = null; if (o) o.traverse(q => { if (q.isMesh && !mesh) mesh = q; }); if (mesh) levels.push(mesh); }
-      if (!levels.length) g.scene.traverse(o => { if (o.isMesh && !levels.length) levels.push(o); });
+      // livelli della variante; ogni livello ha uno o piu' pezzi (uno per materiale, per esempio i mattoni nelle ceste)
+      const byLevel = [];
+      for (const n of ['lod0', 'lod1', 'lod2']) { const o = g.scene.getObjectByName(n); const ps = []; if (o) o.traverse(q => { if (q.isMesh) ps.push(q); }); if (ps.length) byLevel.push(ps); }
+      if (!byLevel.length) { const ps = []; g.scene.traverse(o => { if (o.isMesh) ps.push(o); }); byLevel.push(ps); }
+      const levels = byLevel.flat(), levelOf = byLevel.flatMap((ps, li) => ps.map(() => li));
       const vats = bakeCrowdVAT(g, levels);
-      const geos = levels.map((l, li) => {
+      const geos = levels.map((l, li) => {   // li: indice del pezzo
         if (!vats) return toGeo(l);
         // geometria nella posa di riposo dello scheletro, gia' nello spazio del mondo
         const geo = new THREE.BufferGeometry(); geo.setIndex(l.geometry.index);
         for (const [nm, at] of Object.entries(l.geometry.attributes)) { if (nm === 'skinIndex' || nm === 'skinWeight') continue; const a = new Float32Array(at.count * at.itemSize); for (let q = 0; q < at.count; q++) for (let c = 0; c < at.itemSize; c++) a[q * at.itemSize + c] = at.getComponent(q, c); geo.setAttribute(nm, new THREE.BufferAttribute(a, at.itemSize)); }
         geo.setAttribute('position', new THREE.BufferAttribute(vats[li].userData.rest, 3)); return geo;
       });
-      geos[0].computeBoundingBox();
-      const bb = geos[0].boundingBox, k = CROWD_VARIANTS[vi][1] / (bb.max.y - bb.min.y);
+      const bb = new THREE.Box3(); geos.forEach((q, i) => { if (levelOf[i] === 0) { q.computeBoundingBox(); bb.union(q.boundingBox); } });
+      const k = CROWD_VARIANTS[vi][1] / (bb.max.y - bb.min.y);
       const list = crowd.filter(c => c.v === vi);
       const ims = geos.map((geo, li) => {
         if (geo.attributes.skinIndex) { geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight'); }
@@ -794,11 +821,12 @@ let crowdMesh = null;   // segnala che la folla è pronta
         geo.setAttribute('aMask', new THREE.BufferAttribute(mk, 1)); if (cm) geo.deleteAttribute('color');
         const mat = levels[li].material.clone(), vat = vats ? vats[li] : null; mat.vertexColors = false;
         if (vat) { vatMaterial(mat, vat, k, true); }
-        const im = new THREE.InstancedMesh(geo, mat, list.length); im.castShadow = li < 2; im.receiveShadow = true; im.frustumCulled = false; im.count = 0;
+        const im = new THREE.InstancedMesh(geo, mat, list.length); im.castShadow = levelOf[li] < 2; im.receiveShadow = true; im.frustumCulled = false; im.count = 0;
         if (vat) { im.customDepthMaterial = vatMaterial(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), vat, k); }
         scene.add(im); crowdMeshes.push(im); return im;
       });
-      CROWD_LODS.push(ims); list.forEach(c => { c.lods = ims; });
+      const lv = byLevel.map((_, L) => ims.filter((_, i) => levelOf[i] === L));
+      CROWD_LODS.push(lv); list.forEach(c => { c.lods = lv; });
     });
     crowdMesh = crowdMeshes[0] || null; placeCrowd(0, false);
   });
@@ -885,11 +913,14 @@ function placeCrowd(t, walking) {
     // il passo viene dall'animazione cotta: un ciclo copre circa 1,3 m (0,95 m per i bambini)
     dummy.position.set(a.x, heightAt(a.x, a.z), a.z); dummy.rotation.set(0, ry, 0); dummy.scale.setScalar(a.sc); dummy.updateMatrix();
     if (a.lods) {
-      const d = camera.position.distanceTo(dummy.position), li = Math.min(a.lods.length - 1, d < CROWD_LOD_D[0] ? 0 : d < CROWD_LOD_D[1] ? 1 : 2), im = a.lods[li];
-      const an = im.geometry.attributes.aAnim, tn = im.geometry.attributes.aTint;
-      if (an) an.setXYZ(im.count, a.sp / ((a.kid ? .95 : 1.3) * (a.walk2 ? .85 : 1) * a.sc), (a.ph / 6.283) % 1, mv ? (a.walk2 ? 3 : 2) : (a.idle2 ? 1 : 0));
-      if (tn && a.tint) tn.setXYZW(im.count, ...a.tint);
-      im.setMatrixAt(im.count++, dummy.matrix);
+      const d = camera.position.distanceTo(dummy.position), li = Math.min(a.lods.length - 1, d < CROWD_LOD_D[0] ? 0 : d < CROWD_LOD_D[1] ? 1 : 2);
+      const rate = a.sp / ((a.kid ? .95 : 1.3) * (a.walk2 ? .85 : 1) * a.sc), ph = (a.ph / 6.283) % 1, st = mv ? (a.walk2 ? 3 : 2) : (a.idle2 ? 1 : 0);
+      for (const im of a.lods[li]) {
+        const an = im.geometry.attributes.aAnim, tn = im.geometry.attributes.aTint;
+        if (an) an.setXYZ(im.count, rate, ph, st);
+        if (tn && a.tint) tn.setXYZW(im.count, ...a.tint);
+        im.setMatrixAt(im.count++, dummy.matrix);
+      }
     }
   }
   for (const m of crowdMeshes) { m.instanceMatrix.needsUpdate = true; if (m.geometry.attributes.aAnim) m.geometry.attributes.aAnim.needsUpdate = true; if (m.geometry.attributes.aTint) m.geometry.attributes.aTint.needsUpdate = true; }
@@ -958,16 +989,19 @@ function person(spec) {
     // scheletro e clip da blender/scheletro.py; tre livelli di dettaglio pesati sullo stesso scheletro:
     // lod0 da vicino, lod1 oltre 14 m, lod2 oltre 40 m (si accende uno alla volta)
     const m = cloneSkinned(g.scene); m.updateMatrixWorld(true);
-    const levels = ['lod0', 'lod1', 'lod2'].map(n => { const o = m.getObjectByName(n); let q = null; if (o) o.traverse(x => { if (x.isMesh && !q) q = x; }); return q; }).filter(Boolean);
+    // ogni livello e' un nodo con uno o piu' pezzi (uno per materiale: corpo, bastone, sandali, mattoni, agnello)
+    const levels = ['lod0', 'lod1', 'lod2'].map(n => m.getObjectByName(n)).filter(Boolean);
+    const parts = o => { const r = []; o.traverse(x => { if (x.isMesh) r.push(x); }); return r; };
     // ingombro misurato con la prima clip gia' applicata: e' la posa che si vede (la geometria compressa delle mesh
     // con scheletro non e' nello spazio del mondo)
-    const l0 = levels[0]; let bb, mixer = null;
-    if (l0.isSkinnedMesh && g.animations.length) {
+    const p0 = parts(levels[0] || m); let bb = new THREE.Box3(), mixer = null;
+    if (p0[0]?.isSkinnedMesh && g.animations.length) {
       mixer = new THREE.AnimationMixer(m);
       const c0 = g.animations.find(c => c.name === 'respiro') || g.animations[0];
-      mixer.clipAction(c0).play(); mixer.update(0); m.updateMatrixWorld(true); l0.skeleton.update(); l0.computeBoundingBox();
-      bb = l0.boundingBox.clone().applyMatrix4(l0.matrixWorld); mixer.stopAllAction();
-    } else { l0.geometry.computeBoundingBox(); bb = l0.geometry.boundingBox.clone().applyMatrix4(l0.matrixWorld); }
+      mixer.clipAction(c0).play(); mixer.update(0); m.updateMatrixWorld(true);
+      for (const q of p0) { q.skeleton.update(); q.computeBoundingBox(); bb.union(q.boundingBox.clone().applyMatrix4(q.matrixWorld)); }
+      mixer.stopAllAction();
+    } else for (const q of p0) { q.geometry.computeBoundingBox(); bb.union(q.geometry.boundingBox.clone().applyMatrix4(q.matrixWorld)); }
     const k = (spec.h || 1.75) / (bb.max.y - bb.min.y);
     m.scale.setScalar(k); m.position.set(-(bb.min.x + bb.max.x) / 2 * k, -bb.min.y * k, -(bb.min.z + bb.max.z) / 2 * k);
     m.traverse(o => { if (o.isMesh) {
@@ -1643,7 +1677,7 @@ if (location.search.includes('esporta-luce')) {
   document.body.appendChild(btn);
   btn.onclick = async () => {
     btn.textContent = 'Esportazione in corso...';
-    const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js'); scene.updateMatrixWorld(true);
+    const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js'); placeKit.freeze = true; placeKit(true); scene.updateMatrixWorld(true);
     for (const kind of ['statico', 'occlusori']) {
       const root = new THREE.Scene(), put = (o, name) => { const c = o.clone(true); o.matrixWorld.decompose(c.position, c.quaternion, c.scale); c.name = name; root.add(c); };
       if (kind === 'statico') { STATIC.forEach(([m, k], i) => { const v = m.visible; m.visible = true; m.material.name = k; put(m, `S|${i}|${k}`); m.visible = v; }); root.userData.oggetti = STATIC.length; }
@@ -1653,7 +1687,7 @@ if (location.search.includes('esporta-luce')) {
       a.style.cssText = `position:fixed;top:${kind === 'statico' ? 60 : 100}px;left:50%;transform:translateX(-50%);z-index:99;padding:8px 14px;background:#F3E9D2;color:#3E342B;font:600 15px sans-serif;border-radius:8px`;
       document.body.appendChild(a);   // un clic per file: i browser bloccano i download partiti da soli
     }
-    btn.textContent = 'Pronti: scarica i due file';
+    btn.textContent = 'Pronti: scarica i due file'; placeKit.freeze = false;
   };
 }
 
@@ -1676,6 +1710,7 @@ function loop() {
   LM.night.value = THREE.MathUtils.clamp((.28 - L.hemiI) / .14, 0, 1);   // segue la transizione della luce della scena
   LM.gain.value = THREE.MathUtils.lerp(L.hemiI / .45, 1, LM.night.value);
   stepNight(performance.now() / 1000);
+  if (!placeKit.freeze && performance.now() - (placeKit.last || 0) > 400) { placeKit.last = performance.now(); placeKit(); }
   if (crowdMesh && !finale && crowdMeshes[0].visible && performance.now() - (placeCrowd.last || 0) > 400) { placeCrowd.last = performance.now(); placeCrowd(0, false); }   // livelli di dettaglio della folla ferma
   houseLamp.castShadow = lampOn && Math.hypot(P.x - 18, P.z) < 20; lampFlame.visible = !!lampOn; lampFlame.scale.y = .2 + Math.sin(t * 13) * .02;
   for (const f of fires) { f.scale.set(.85 + Math.sin(t * 9 + f.position.x) * .08, 1.1 + Math.sin(t * 11 + f.position.z) * .15, 1); f.material.opacity = phaseNow() === 'day' ? .55 : 1; }

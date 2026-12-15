@@ -1,0 +1,49 @@
+Export automatico: da Blender al gioco
+
+Un solo comando porta nel gioco ogni modifica fatta agli script Blender:
+
+    python3 blender/esporta.py
+
+Rifa' solo le voci in cui e' cambiato qualcosa (lo script, la libreria comune o i file d'ingresso), le comprime e
+controlla il risultato. Altri modi:
+
+    python3 blender/esporta.py --elenco                      cosa c'e' nel catalogo e cosa andrebbe rifatto
+    python3 blender/esporta.py --solo kit_ambienti           una voce (o piu' voci separate da virgole)
+    python3 blender/esporta.py --solo personaggio            tutti i personaggi
+    python3 blender/esporta.py --tutto                       tutto da capo
+    python3 blender/esporta.py --bake                        anche le luci cotte di kit e casa (Cycles, circa 40 min)
+    python3 blender/esporta.py --luce CARTELLA               luce cotta degli oggetti fissi e notte (vedi LEGGIMI_luce_cotta.txt)
+    python3 blender/esporta.py --scena scena_gioco.blend     regia degli ingressi nelle zone
+    python3 blender/esporta.py --da-capo --originali CARTELLA   personaggi rifatti dagli originali (pulizia e ritocchi)
+
+Cosa succede per ogni voce
+ 1. Lo script Blender costruisce la scena ed esporta con esporta_lib.esporta(): GLB, Y in alto, modificatori
+    applicati, stesse opzioni per tutti. Prima dell'export la libreria controlla:
+      - unita': sistema metrico, scala 1 (1 unita' = 1 metro);
+      - misure: ogni oggetto tra 1 cm e 400 m; i personaggi alla loro altezza vera (tolleranza 3 %);
+      - nomi: lettere, cifre e trattino basso; le radici con il nome che il gioco cerca, i pezzi interni
+        corretti da soli (niente ".001");
+      - mappe UV presenti, niente scale negative, niente mesh vuote.
+    Accanto al GLB grezzo scrive un riassunto (.json) con triangoli, ingombro in metri, materiali e clip.
+ 2. Il GLB viene compresso con gltf-transform (meshopt, quantizzazione) nella cartella del gioco.
+ 3. Il file compresso viene riletto e confrontato con il grezzo: stesse mesh, stessi triangoli, stesse clip,
+    stesso ingombro (entro 2 cm). Se qualcosa non torna l'export si ferma con un messaggio.
+ 4. models/catalogo.json registra per ogni file: peso, triangoli per livello di dettaglio, clip, altezza,
+    script di origine e data.
+
+Livelli di dettaglio
+ - Personaggi: lod0, lod1, lod2 sotto lo scheletro (100 %, 32 %, 10 % dei triangoli); il gioco passa al
+   successivo oltre 14 m e oltre 40 m.
+ - Oggetti: esporta_lib.crea_lod(oggetto, rapporti) crea <nome>__lod1, <nome>__lod2; il gioco li usa da soli
+   (il kit passa al livello 1 oltre 32 m). Oggi li hanno case e tende del kit, che si ripetono e si vedono da
+   lontano; recinto e magazzino sono pezzi unici e un secondo livello costerebbe piu' da scaricare di quanto fa
+   risparmiare.
+
+Cose da sapere
+ - Strumenti: Python 3 con il modulo bpy (Blender 4.2 o piu' recente), Node 18+, e una volta sola
+   cd blender/strumenti && npm install
+ - I personaggi ripuliti (file .blend pesanti) non sono nel repository: la cartella si indica con --personaggi
+   o con la variabile FUGA_PERSONAGGI (predefinita: ../ppl_out accanto al repository).
+ - La cache (blender/esporta_cache.json) e i file grezzi (*_raw.glb) restano sul computer, non su GitHub.
+ - La casa: dopo --bake il massimo della luce cotta va da solo in js/luce_casa.js (prima si copiava a mano).
+ - Per aggiungere un modello: uno script che finisce con esporta(...) e una riga voce(...) in esporta.py.

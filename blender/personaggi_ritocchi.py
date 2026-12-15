@@ -6,6 +6,8 @@
 # Uso:  python3 personaggi_ritocchi.py NOME CARTELLA_PULITI      (scrive CARTELLA/NOME_finale.glb e .blend)
 import bpy, bmesh, sys, os, math
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from esporta_lib import esporta
 NAME, DIR = sys.argv[-2], sys.argv[-1]
 SRC = {'aronne': 'aronne', 'padre': 'padre', 'madre': 'donna'}[NAME]
 bpy.ops.wm.open_mainfile(filepath=os.path.join(DIR, SRC + '.blend')); scn = bpy.context.scene
@@ -120,10 +122,7 @@ if SANDALS:
                 prev = (px, pz)
     me = bpy.data.meshes.new('sandali'); bm.to_mesh(me); bm.free(); me.materials.append(lm); add_to_lods(me)
 
-for x in bpy.data.objects: x.select_set(False)
-for L in lods: L.select_set(True)
 out = os.path.join(DIR, NAME + '_finale.glb')
-bpy.ops.export_scene.gltf(filepath=out, use_selection=True, export_format='GLB', export_image_format='WEBP', export_image_quality=86,
-                          export_texcoords=True, export_normals=True, export_materials='EXPORT', export_yup=True)
+esporta(out, lods, texture='WEBP', qualita=86, colori='NONE', extras=False)
 bpy.ops.wm.save_as_mainfile(filepath=out.replace('.glb', '.blend'))
 print('FATTO', NAME)

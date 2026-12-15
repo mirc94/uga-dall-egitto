@@ -8,10 +8,10 @@ se ne accorge, scrive un avviso nella console e torna da solo agli oggetti senza
    (per esempio https://mirc94.github.io/uga-dall-egitto/?esporta-luce) e, prima di iniziare la partita,
    premere il pulsante «Esporta per la luce cotta» che compare in alto, poi i due link «Scarica».
    Si scaricano bake_statico.glb e bake_occlusori.glb.
-2. Mettere i due file in una cartella e lanciare:  python3 blender/luce_cotta.py CARTELLA --samples 64 --res 4096
-   (circa 15 minuti; con --solo-terreno rifa' solo il terreno).
-3. Comprimere il modello:  gltf-transform meshopt blender/statico_raw.glb models/env/statico.glb
-4. Caricare su GitHub models/env/statico.glb, statico_ao.webp e terreno_ao.webp.
+2. Mettere i due file in una cartella e lanciare:  python3 blender/esporta.py --luce CARTELLA
+   (circa 30 minuti: rifa' luce cotta e notte, comprime statico.glb e lo verifica; vedi LEGGIMI_export.txt).
+   A mano, solo la luce del giorno: python3 blender/luce_cotta.py CARTELLA --samples 64 --res 4096
+3. Caricare su GitHub models/env/statico.glb, statico_ao.webp, terreno_ao.webp, terreno_notte.webp e js/notte.js.
 
 Notte di Pasqua (luce calda di lampade, porte e fuochi sul terreno)
 5. Con gli stessi due file:  python3 blender/luce_notte.py CARTELLA --samples 96 --res 4096   (circa 13 minuti)

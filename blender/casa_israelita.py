@@ -4,6 +4,7 @@
 # Nel gioco: x_gioco = 18 + x, z_gioco = -y.
 import bpy, bmesh, math, random, os, sys
 from mathutils import Vector, noise, Matrix
+from esporta_lib import esporta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -594,13 +595,8 @@ if BAKE:
 setup('day')
 
 # ---------------------------------------------------------------- export glTF (geometria + UV; le texture le fornisce il gioco)
-bpy.ops.object.select_all(action='DESELECT')
-for o in (casa, door, blood, fl): o.select_set(True)
 blood.hide_render = False
-glb = os.path.join(HERE, 'casa_israelita_raw.glb')
-bpy.ops.export_scene.gltf(filepath=glb, use_selection=True, export_format='GLB', export_image_format='NONE',
-                          export_texcoords=True, export_normals=True, export_apply=True, export_yup=True,
-                          export_materials='EXPORT', export_extras=False, export_vertex_color='ACTIVE')
+esporta(os.path.join(HERE, 'casa_israelita_raw.glb'), [casa, door, blood, fl], texture='NONE', colori='ACTIVE', extras=False)
 # stato finale del file .blend
 door.rotation_euler = (0, 0, 0)
 bpy.ops.file.make_paths_relative()

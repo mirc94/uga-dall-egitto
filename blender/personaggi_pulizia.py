@@ -3,6 +3,8 @@
 # Uso:  python3 personaggi_pulizia.py ORIGINALE.glb USCITA.glb [--quads 8000] [--tex 2048]
 # Il file d'uscita ha tre oggetti: lod0 (da vicino), lod1 (media distanza), lod2 (lontano), stesso materiale.
 import bpy, bmesh, sys, os, math, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from esporta_lib import esporta
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
 SRC, DST = [a for a in argv if a.endswith('.glb')][:2]
 def arg(n, d): return int(argv[argv.index(n) + 1]) if n in argv else d
@@ -114,8 +116,5 @@ hi.hide_set(True); hi.hide_render = True
 counts = [tris(o) for o in objs]
 print('RISULTATO', os.path.basename(SRC), 'originale', t_in, '->', counts, method)
 
-bpy.ops.object.select_all(action='DESELECT')
-for o in objs: o.select_set(True)
-bpy.ops.export_scene.gltf(filepath=DST, use_selection=True, export_format='GLB', export_image_format='WEBP', export_image_quality=86,
-                          export_texcoords=True, export_normals=True, export_materials='EXPORT', export_yup=True, export_extras=True)
+esporta(DST, objs, texture='WEBP', qualita=86, colori='NONE')
 bpy.ops.wm.save_as_mainfile(filepath=DST.replace('.glb', '.blend'))
