@@ -1,0 +1,13 @@
+Luce cotta (occlusione e ombre morbide precalcolate in Cycles)
+
+Quando rifarla: dopo aver aggiunto, tolto o spostato oggetti fissi costruiti dal codice (mura, palazzo,
+pozzo, mattoni...), oppure case del kit, case egiziane o il terreno. Se gli oggetti fissi cambiano, il gioco
+se ne accorge, scrive un avviso nella console e torna da solo agli oggetti senza luce cotta.
+
+1. Aprire il gioco nel browser aggiungendo all'indirizzo  ?esporta-luce
+   (per esempio https://mirc94.github.io/uga-dall-egitto/?esporta-luce), avviare la partita e premere E.
+   Si scaricano bake_statico.glb e bake_occlusori.glb.
+2. Mettere i due file in una cartella e lanciare:  python3 blender/luce_cotta.py CARTELLA --samples 64 --res 4096
+   (circa 15 minuti; con --solo-terreno rifa' solo il terreno).
+3. Comprimere il modello:  gltf-transform meshopt blender/statico_raw.glb models/env/statico.glb
+4. Caricare su GitHub models/env/statico.glb, statico_ao.webp e terreno_ao.webp.

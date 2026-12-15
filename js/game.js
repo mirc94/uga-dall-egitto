@@ -369,7 +369,7 @@ const col = (x0, x1, z0, z1, on) => COL.push({ x0, x1, z0, z1, on });
 const BOUND = { x0: -112, x1: 131, z0: -43, z1: 43 };
 
 /* ---------- terreno, acqua, montagne ---------- */
-makeGround(scene, T);
+const GROUND = makeGround(scene, T); GROUND.name = 'TERRENO';
 const tickNile = makeNile(scene, T);
 col(NILE.x0, NILE.x1, NILE.z0 + .3, NILE.z1 - .3);
 const SEA = makeSea(scene, T, SKY.sunDir);
@@ -458,7 +458,7 @@ bx(3, .15, 4, MAT.wood, -40, .05, -26.5);
   for (const [x, z] of HOUSES) col(x - 7.2, x + 7.2, z - 5.2, z + 5.2);
   gltfL.loadAsync('models/env/casa.glb').then(g => {
     g.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
-    for (const [x, z, ry] of HOUSES) { const h = g.scene.clone(); h.position.set(x + (ry ? -1 : 1) * .94, heightAt(x, z) - .02, z + (ry ? 1 : -1) * .38); h.rotation.y = ry; scene.add(h); }
+    for (const [x, z, ry] of HOUSES) { const h = g.scene.clone(); h.name = 'E|casa_egizia'; h.position.set(x + (ry ? -1 : 1) * .94, heightAt(x, z) - .02, z + (ry ? 1 : -1) * .38); h.rotation.y = ry; scene.add(h); }
   }).catch(e => console.error(e));
 }
 
@@ -680,7 +680,7 @@ const fires = [];
         if (!o.isMesh) return;
         const local = o.matrixWorld.clone(), im = new THREE.InstancedMesh(o.geometry, kitMat(o.material.name), list.length);
         mats.forEach((m, i) => im.setMatrixAt(i, m.clone().multiply(local)));
-        im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
+        im.name = 'K|' + name; im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
       });
     }
   }).catch(e => console.error(e));
@@ -1410,6 +1410,46 @@ addEventListener('resize', resize); resize();
 const clock = new THREE.Clock(); let nearCheckT = 0, saveT = 0, insideK = 0;
 camera.position.set(-60, 30, 70); camera.lookAt(0, 0, 0);
 const moonDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 32), THREE.MathUtils.degToRad(100));
+/* ---------- luce cotta (blender/luce_cotta.py): occlusione e ombre morbide precalcolate in Cycles ----------
+   Gli oggetti fissi costruiti dal codice (mura, piloni, palazzo, pozzo, mattoni...) vengono sostituiti da statico.glb,
+   la stessa geometria con una seconda UV e l'atlante dell'occlusione; il terreno riceve una mappa vista dall'alto. */
+const BAKE_MATS = ['brick', 'brickRaw', 'plaster', 'stone', 'wood', 'straw', 'clay', 'mud', 'floor', 'rope', 'bread'];
+function staticMeshes() {
+  const MN = new Map(Object.entries(MAT).map(([k, v]) => [v, k])), out = [];
+  for (const m of scene.children) if (m.isMesh && !m.isInstancedMesh && m.visible && BAKE_MATS.includes(MN.get(m.material))) out.push([m, MN.get(m.material)]);
+  return out;
+}
+const STATIC = staticMeshes();
+{
+  const ao = T('models/env/statico_ao.webp'); ao.flipY = false; ao.colorSpace = THREE.NoColorSpace; ao.channel = 1; ao.wrapS = ao.wrapT = THREE.ClampToEdgeWrapping;
+  const AM = {};
+  gltfL.loadAsync('models/env/statico.glb').then(g => {
+    const n = g.scene.getObjectByName('statico')?.userData?.oggetti ?? g.parser.json.scenes[0].extras?.oggetti;
+    if (n !== undefined && n !== STATIC.length) { console.warn('luce cotta: gli oggetti fissi sono cambiati (' + n + ' cotti, ' + STATIC.length + ' ora): rifare il bake'); return; }
+    g.scene.traverse(o => {
+      if (!o.isMesh) return;
+      const k = o.material.name; const base = MAT[k] || MAT.stone;
+      o.material = AM[k] || (AM[k] = Object.assign(base.clone(), { aoMap: ao, aoMapIntensity: 1 }));
+      o.castShadow = o.receiveShadow = true;
+    });
+    scene.add(g.scene); for (const [m] of STATIC) m.visible = false;
+  }).catch(e => console.warn('luce cotta non caricata', e));
+}
+
+// per rifare la luce cotta: aprire il gioco con ?esporta-luce e premere E: scarica bake_statico.glb e bake_occlusori.glb per blender/luce_cotta.py
+if (location.search.includes('esporta-luce')) addEventListener('keydown', async e => {
+  if (e.key !== 'e' && e.key !== 'E') return;
+  const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js'); scene.updateMatrixWorld(true);
+  for (const kind of ['statico', 'occlusori']) {
+    const root = new THREE.Scene(), put = (o, name) => { const c = o.clone(true); o.matrixWorld.decompose(c.position, c.quaternion, c.scale); c.name = name; root.add(c); };
+    if (kind === 'statico') { STATIC.forEach(([m, k], i) => { m.material.name = k; put(m, `S|${i}|${k}`); }); root.userData.oggetti = STATIC.length; }
+    else scene.traverse(o => { if (/^(K\||E\||TERRENO$|casa$|porta$)/.test(o.name)) put(o, o.name); });
+    for (const [m] of STATIC) m.visible = true;
+    const res = await new GLTFExporter().parseAsync(root, { binary: true, maxTextureSize: 64 });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([res])); a.download = `bake_${kind}.glb`; a.click();
+  }
+});
+
 let lastPhaseCheck = 0;
 function loop() {
   const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime;
