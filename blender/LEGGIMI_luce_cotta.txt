@@ -12,3 +12,8 @@ se ne accorge, scrive un avviso nella console e torna da solo agli oggetti senza
    (circa 15 minuti; con --solo-terreno rifa' solo il terreno).
 3. Comprimere il modello:  gltf-transform meshopt blender/statico_raw.glb models/env/statico.glb
 4. Caricare su GitHub models/env/statico.glb, statico_ao.webp e terreno_ao.webp.
+
+Notte di Pasqua (luce calda di lampade, porte e fuochi sul terreno)
+5. Con gli stessi due file:  python3 blender/luce_notte.py CARTELLA --samples 96 --res 4096   (circa 13 minuti)
+   Scrive models/env/terreno_notte.webp e js/notte.js (posizione delle braci e scala della luce). Le braci si spostano
+   cambiando l'elenco HOUSES/FIRES in cima allo script.

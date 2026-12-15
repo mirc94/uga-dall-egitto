@@ -73,12 +73,21 @@ def door_frame(P, x, OY, leaf=True):
         for k in range(4):
             x0 = x - .55 + k * .275
             cell_box(P, 'legno', x0 + .004, x0 + .271, y0, y0 + .05, .07, DOOR_H - .08 - .01 * (k % 2), d=.5)
+        glow(P, (x - .52, x + .52), y0 + .06, (.065, .085))          # luce sotto la porta
+        glow(P, (x - .5, x + .5), y0 + .06, (DOOR_H - .085, DOOR_H - .02))   # e sopra il battente, sotto l'architrave
+        for k in range(1, 4): glow(P, (x - .55 + k * .275 - .003, x - .55 + k * .275 + .003), y0 + .06, (.1, DOOR_H - .12))   # fessure tra le tavole
 
 def window_frame(P, cx, cy, rot):
     M = Matrix.Translation((cx, cy, 0)) @ Matrix.Rotation(rot, 4, 'Z'); tmp = Part()
     cell_box(tmp, 'legno', -.38, .38, -.21, .21, WIN[1] - .005, WIN[1] + .1, d=.4)
     for b in (-.12, 0, .12): cell_box(tmp, 'legno', b - .018, b + .018, -.02, .02, WIN[0] - .02, WIN[1] + .02, d=.4)
+    glow(tmp, (-WIN[2] / 2, WIN[2] / 2), .05, (WIN[0], WIN[1]))       # stanza illuminata dietro la grata
     merge(P, tmp, M)
+
+def glow(P, xr, y, zr, mat='finestra_luce'):
+    """Pannello luminoso a due facce nel piano y (stanza con la lampada vista attraverso un'apertura)."""
+    q = [Vector((xr[0], y, zr[0])), Vector((xr[1], y, zr[0])), Vector((xr[1], y, zr[1])), Vector((xr[0], y, zr[1]))]
+    P.face(q, mat, [(0, 0), (1, 0), (1, 1), (0, 1)]); P.face(q[::-1], mat, [(0, 1), (1, 1), (1, 0), (0, 0)])
 
 def ladder(P, x, y, out=1, top=WH + .35, seed=0):
     """Scala a pioli appoggiata al muro (x = faccia del muro, out = verso l'esterno lungo X)."""
@@ -117,6 +126,8 @@ def roof_shade(P, cx, cy, w=2.2, d=1.8, h=1.7, seed=0):
 
 def tannur(P, x, y):
     lathe(P, 'argilla', [(.46, 0), (.47, .15), (.43, .38), (.33, .55), (.2, .64), (.16, .66), (.13, .66), (.12, .6)], (x, y, 0), seg=16, tex=.8)
+    lathe(P, 'fuoco', [(0, .5), (.13, .6)], (x, y, 0), seg=12)            # braci nella bocca del forno
+    glow(P, (x - .1, x + .1), y - .47, (.04, .16), 'fuoco')               # sfiatatoio in basso
 
 def jar(P, x, y, s=1.0):
     prof = [(0, 0), (.09, .01), (.18, .12), (.22, .32), (.2, .5), (.13, .6), (.085, .64), (.09, .7), (.1, .72), (.085, .72)]

@@ -129,6 +129,9 @@ function terrSample(x, z, get) {
 const terrOff = (x, z) => terrSample(x, z, i => TERR.off[i]) * .001;
 const terrSplat = (x, z, c) => terrSample(x, z, i => TERR.spl[i * 3 + c]) / 255;
 export const NILE = { x0: -400, x1: 36, z0: -34, z1: -26 };
+export const NIGHT_U = { value: 0 };
+import { NOTTE } from './notte.js';
+const NOTTE_MAX = NOTTE.max;
 export const SEA_X = 134;
 export function heightAt(x, z) {
   if (x > SEA_X) return 0;
@@ -177,13 +180,16 @@ export function makeGround(scene, T) {
   // occlusione cotta in Cycles vista dall'alto (blender/luce_cotta.py): ombre morbide attorno a case, muri e oggetti fissi
   const tAo = new THREE.TextureLoader().load('models/env/terreno_ao.webp'); tAo.flipY = false; tAo.colorSpace = THREE.NoColorSpace;
   const AOB = { min: new THREE.Vector2(-128, -54), size: new THREE.Vector2(271, 108) };
+  // luce calda della notte di Pasqua (lampade, porte, fuochi), cotta in Cycles; il gioco la accende con NIGHT_U
+  const tNight = new THREE.TextureLoader().load('models/env/terreno_notte.webp'); tNight.flipY = false; tNight.colorSpace = THREE.NoColorSpace;
   mat.onBeforeCompile = sh => {
-    sh.uniforms.dirtMap = { value: dirt }; sh.uniforms.terrAo = { value: tAo }; sh.uniforms.uAoMin = { value: AOB.min }; sh.uniforms.uAoSize = { value: AOB.size };
+    sh.uniforms.dirtMap = { value: dirt }; sh.uniforms.terrAo = { value: tAo }; sh.uniforms.uAoMin = { value: AOB.min }; sh.uniforms.uAoSize = { value: AOB.size }; sh.uniforms.terrNight = { value: tNight }; sh.uniforms.uNight = NIGHT_U; sh.uniforms.uNightMax = { value: NOTTE_MAX };
     sh.vertexShader = 'attribute vec3 splat;\nvarying vec3 vSplat;\nvarying vec2 vWXZ;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSplat = splat; vWXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
-    sh.fragmentShader = 'uniform sampler2D dirtMap, terrAo;\nuniform vec2 uAoMin, uAoSize;\nvarying vec3 vSplat;\nvarying vec2 vWXZ;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    sh.fragmentShader = 'uniform sampler2D dirtMap, terrAo, terrNight;\nuniform float uNight, uNightMax;\nuniform vec2 uAoMin, uAoSize;\nvarying vec3 vSplat;\nvarying vec2 vWXZ;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       vec2 tuv = (vWXZ - uAoMin) / uAoSize; float tao = 1.0;
       if (tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0) tao = texture2D(terrAo, tuv).r;
-      reflectedLight.indirectDiffuse *= tao; reflectedLight.directDiffuse *= mix(1.0, tao, .45);`).replace('#include <map_fragment>', `
+      reflectedLight.indirectDiffuse *= tao; reflectedLight.directDiffuse *= mix(1.0, tao, .45);
+      if (uNight > .001 && tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0) { vec3 nl = texture2D(terrNight, tuv).rgb; reflectedLight.directDiffuse += diffuseColor.rgb * nl * nl * uNightMax * uNight * 1.8; }`).replace('#include <map_fragment>', `
       vec3 sandC = texture2D(map, vMapUv).rgb;
       vec3 dirtC = texture2D(dirtMap, vMapUv * .63).rgb;
       vec3 farC = texture2D(map, vMapUv * .07).rgb;

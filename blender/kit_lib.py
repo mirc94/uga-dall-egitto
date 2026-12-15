@@ -93,6 +93,9 @@ material('pelo_capra', 'tent', tint=(.34, .29, .25), rough=1, scale=1.6, normal=
 material('corda', None, tint=(.42, .33, .2), rough=1)
 material('spine', 'beam', tint=(.38, .33, .27), rough=1, scale=.6)
 material('sasso', 'rock', tint=(.78, .7, .58), rough=.9, scale=1.2)
+# luce delle lampade dietro finestre e fessure, e fuoco del forno: di giorno scuri, di notte accesi (il gioco li accende con la notte)
+material('finestra_luce', None, tint=(.08, .06, .045), rough=1, emis=(1, .62, .3))
+material('fuoco', None, tint=(.06, .03, .02), rough=1, emis=(1, .42, .12))
 
 # ---------------------------------------------------------------- utilita' bmesh
 class Part:

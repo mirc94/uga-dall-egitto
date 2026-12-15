@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { addWind, rng, shared, texLoader, makeSky, makeGround, makeNile, makeSea, makeMountains, makePalms, makePapyrus, makeTufts, makeStones, makeCards, TERR, heightAt, NILE, SEA_X } from './env.js';
+import { addWind, rng, shared, texLoader, makeSky, makeGround, makeNile, makeSea, makeMountains, makePalms, makePapyrus, makeTufts, makeStones, makeCards, TERR, NIGHT_U, heightAt, NILE, SEA_X } from './env.js';
 import { makePerson, fabricTexture, lathe, animatePeople } from './people.js';
 import { loadAnimals, placeAnimals } from './animals.js';
 import { createPost, createPillar, createDust } from './fx.js';
 import { REGIA } from './regia.js';
+import { NOTTE } from './notte.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
@@ -504,7 +505,7 @@ function gateWall(x, cond) {
    ===================================================================== */
 function oven(x, z) { const g = lathe([[.55, 0], [.55, .2], [.48, .55], [.28, .8], [.2, .82], [0, .82]], 18); const m = new THREE.Mesh(g, MAT.brickRaw); m.position.set(x, heightAt(x, z), z); m.castShadow = m.receiveShadow = true; scene.add(m); col(x - .6, x + .6, z - .6, z + .6); }
 // case del villaggio: varianti composte con il kit di Blender (blender/kit_ambienti.py), porta verso il centro
-const KIT_PLACE = [];
+const KIT_PLACE = [], NIGHT_MATS = [];
 const KIT_FOOT = { casa_A: [-3.2, 4.0, 2.4], casa_B: [-3.6, 4.5, 2.4], casa_C: [-3.2, 2.4, 2.0] };   // x min, x max, mezza profondita'
 function house(cx, cz, v) {
   const ry = cz > 0 ? Math.PI : 0, s = ry ? -1 : 1, [a, b, d] = KIT_FOOT[v];
@@ -661,10 +662,13 @@ const fires = [];
     stuoia: MAT.straw, argilla: MAT.clay, pietra: MAT.stone, lana: texMat('tent', { normal: false, color: '#e8d6c2', roughness: 1 }),
     pelo_capra: tint(MAT.tent, '#6e6359'), corda: new THREE.MeshStandardMaterial({ color: '#8a7350', roughness: 1 }),
     spine: tint(MAT.wood, '#7d7062'), sasso: MAT.stone,
+    finestra_luce: new THREE.MeshStandardMaterial({ color: '#1c1410', roughness: 1, emissive: '#ff9440', emissiveIntensity: 0 }),
+    fuoco: new THREE.MeshStandardMaterial({ color: '#120a06', roughness: 1, emissive: '#ff6a1e', emissiveIntensity: 0 }),
   };
   const KM = {};
   const kitMat = n => KM[n] || (KM[n] = (() => {
-    const m = (BASE[n] || MAT.wood).clone(); m.aoMap = ao; m.aoMapIntensity = .85;
+    const m = (BASE[n] || MAT.wood).clone(); m.name = n; m.aoMap = ao; m.aoMapIntensity = .85;
+    if (n === 'finestra_luce' || n === 'fuoco') NIGHT_MATS.push(m);
     if (n === 'mattone') { m.onBeforeCompile = plasterPatch; m.customProgramCacheKey = () => 'kitBrick'; }
     if (n === 'pelo_capra') m.side = THREE.DoubleSide;
     return m;
@@ -1436,6 +1440,29 @@ const STATIC = staticMeshes();
   }).catch(e => console.warn('luce cotta non caricata', e));
 }
 
+/* ---------- notte di Pasqua (Esodo 12:8, 22): lampade dietro finestre e porte, braci dei fuochi su cui si e' arrostito l'agnello.
+   La loro luce sul terreno e' cotta in Cycles (blender/luce_cotta.py --notte -> terreno_notte.webp e js/notte.js). ---------- */
+const NIGHT_FIRES = [];
+{
+  for (const [x, z] of NOTTE.fuochi) {
+    const g = new THREE.Group(); g.position.set(x, heightAt(x, z), z); scene.add(g);
+    for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2, s = new THREE.Mesh(new THREE.IcosahedronGeometry(.16, 0), MAT.stone); s.position.set(Math.cos(a) * .45, .08, Math.sin(a) * .45); s.scale.y = .7; g.add(s); }
+    const embers = new THREE.Mesh(new THREE.CircleGeometry(.36, 12), NIGHT_MATS_FIRE()); embers.rotation.x = -Math.PI / 2; embers.position.y = .04; g.add(embers);
+    const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: '#ff7a2a', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 })); fl.position.y = .3; fl.scale.set(.7, .8, 1); g.add(fl);
+    NIGHT_FIRES.push({ x, z, fl }); col(x - .6, x + .6, z - .6, z + .6);
+  }
+  // una sola luce dinamica, sul fuoco piu' vicino al giocatore: illumina muri e persone (la luce sul terreno e' gia' cotta)
+  const fireLight = new THREE.PointLight('#ff9a52', 0, 9, 1.8); scene.add(fireLight); NIGHT_FIRES.light = fireLight;
+}
+function NIGHT_MATS_FIRE() { if (!NIGHT_MATS_FIRE.m) { NIGHT_MATS_FIRE.m = new THREE.MeshStandardMaterial({ color: '#120a06', roughness: 1, emissive: '#ff5a14', emissiveIntensity: 0 }); NIGHT_MATS.push(NIGHT_MATS_FIRE.m); } return NIGHT_MATS_FIRE.m; }
+function stepNight(t) {
+  const k = LM.night.value; NIGHT_U.value = k;
+  for (const m of NIGHT_MATS) m.emissiveIntensity = k * (m.emissive.g < .5 ? 2.2 + .6 * Math.sin(t * 7.3) * Math.sin(t * 3.1) : 1.3);
+  let best = null, bd = 1e9;
+  for (const f of NIGHT_FIRES) { f.fl.material.opacity = k * (.75 + .25 * Math.sin(t * 9 + f.x)); const d = Math.hypot(f.x - P.x, f.z - P.z); if (d < bd) { bd = d; best = f; } }
+  const L = NIGHT_FIRES.light; if (best && k > .01 && bd < 22) { L.position.set(best.x, heightAt(best.x, best.z) + .6, best.z); L.intensity = k * (2.8 + .8 * Math.sin(t * 8)); } else L.intensity = 0;
+}
+
 // per rifare la luce cotta: aprire il gioco con ?esporta-luce e premere il pulsante che compare in alto (prima di iniziare la partita):
 // scarica bake_statico.glb e bake_occlusori.glb per blender/luce_cotta.py
 if (location.search.includes('esporta-luce')) {
@@ -1476,6 +1503,7 @@ function loop() {
   houseLamp.intensity += ((lampOn ? 22 + Math.sin(t * 11) * 2 + Math.sin(t * 7.3) * 1.5 : 0) - houseLamp.intensity) * Math.min(1, dt * 6);
   LM.night.value = THREE.MathUtils.clamp((.28 - L.hemiI) / .14, 0, 1);   // segue la transizione della luce della scena
   LM.gain.value = THREE.MathUtils.lerp(L.hemiI / .45, 1, LM.night.value);
+  stepNight(performance.now() / 1000);
   houseLamp.castShadow = lampOn && Math.hypot(P.x - 18, P.z) < 20; lampFlame.visible = !!lampOn; lampFlame.scale.y = .2 + Math.sin(t * 13) * .02;
   for (const f of fires) { f.scale.set(.85 + Math.sin(t * 9 + f.position.x) * .08, 1.1 + Math.sin(t * 11 + f.position.z) * .15, 1); f.material.opacity = phaseNow() === 'day' ? .55 : 1; }
   const cx = finale ? 140 : running ? P.x : 0, cz = finale ? 0 : running ? P.z : 0;
