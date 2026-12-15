@@ -840,7 +840,7 @@ person({ robe: '#8a6b4a', mantle: '#4a3a2a', head: '#d9cdb4', beard: '#ddd6ca', 
 person({ robe: '#6e7b8a', mantle: '#3c3a44', head: '#e2d6bc', beard: '#cfc8bc', hair: '#c9c1b4', longBeard: true, pose: 'guide', model: 'aronne', name: 'Aronne', info: 'Aronne, fratello di Mosè, parlava al suo posto (Esodo 4:14-16; 7:1, 2). Indossa abiti comuni: le vesti sacerdotali furono date più tardi, al Sinai (Esodo 28).', x: -58.4, z: -14.6, ry: -.15, h: 1.78 });
 // la famiglia, pronta a partire: fianchi cinti, sandali ai piedi, bastone in mano (Esodo 12:11)
 person({ robe: '#7b5a3c', mantle: '#4a3a2a', head: '#d8c39a', beard: '#2a1f16', hair: '#2a1f16', pose: 'staff', model: 'padre', h: 1.74, name: 'Il padre di famiglia', info: 'Ogni capofamiglia doveva procurare un agnello per la sua casa (Esodo 12:3, 21).', x: 16.5, z: -1.6, ry: Math.PI / 2 });
-person({ man: false, robe: '#8a4f3c', scarf: '#e0d2b8', pose: 'staff', h: 1.62, name: 'La madre', info: 'La famiglia mangiava la Pasqua in casa, pronta a partire (Esodo 12:11).', x: 19.5, z: -1.6, ry: -Math.PI / 2 });
+person({ model: 'madre', man: false, robe: '#8a4f3c', scarf: '#e0d2b8', pose: 'staff', h: 1.62, name: 'La madre', info: 'La famiglia mangiava la Pasqua in casa, pronta a partire (Esodo 12:11).', x: 19.5, z: -1.6, ry: -Math.PI / 2 });
 person({ child: true, robe: '#c9b48c', pose: 'staff', h: 1.28, model: 'figlio', name: 'Un figlio', info: 'I padri dovevano spiegare ai figli il significato della Pasqua (Esodo 12:26, 27).', x: 18, z: -2.5, ry: 0 });
 // abitanti di Gosen
 person({ man: false, robe: '#5e6a72', scarf: '#d8ccb4', pose: 'jar', h: 1.6, model: 'donna', name: 'Una donna israelita', info: 'Gli israeliti abitavano nel paese di Gosen (Esodo 8:22; 9:26).', x: -9.5, z: 5.5, ry: -1.2 });
