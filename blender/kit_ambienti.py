@@ -301,6 +301,111 @@ brick_stack(S, -IX + 1.4, -OY - 1.3); brick_stack(S, IX - 1.0, -OY - 1.5, 3, 3, 
 for k in range(3): jar(S, -OX - .6, -IY + k * .55, 1.0)
 variant('cantiere_magazzino', [S], (OX + 1.7, OY + 1.6), plaster=False)
 
+# =============================================================== OGGETTI SPARSI (distribuiti sul terreno da blender/terreno.py)
+# ceste, stuoie, giare rotte e cocci, legna e fascine, paglia: la vita di tutti i giorni a Ràmses, a Gosen e negli
+# accampamenti. Il gioco li mette dove i Geometry Nodes di terreno.py hanno lasciato i punti og_<nome>.
+random.seed(23)
+def ring(P, mat, c, axis, R, r=.012, seg=12, sides=5):
+    """Anello di corda (toro) attorno all'asse dato."""
+    c, ax = Vector(c), Vector(axis).normalized(); u = ax.orthogonal().normalized(); w = ax.cross(u)
+    pt = lambda i, j: c + (u * math.cos(2 * math.pi * i / seg) + w * math.sin(2 * math.pi * i / seg)) * (R + r * math.cos(2 * math.pi * j / sides)) + ax * r * math.sin(2 * math.pi * j / sides)
+    for i in range(seg):
+        for j in range(sides):
+            P.face([pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1)], mat, [(i * .1, j * .05), ((i + 1) * .1, j * .05), ((i + 1) * .1, (j + 1) * .05), (i * .1, (j + 1) * .05)])
+def basket(P, c, r=.22, h=.3, seed=0, lid=False):
+    """Cesta di foglie di palma intrecciate: pareti con spessore, bordo arrotolato, fondo; dentro grano o datteri."""
+    wob = lambda p, a, rr, z: p + Vector((0, 0, 0)) * 0 + Vector((math.cos(a), math.sin(a), 0)) * .008 * noise.noise(Vector((a * 2, z * 9, seed)))
+    out = [(r * .78, 0), (r * .86, .02), (r * .96, h * .4), (r, h * .85), (r * 1.02, h)]
+    lathe(P, 'stuoia', out, c, seg=16, tex=.5, deform=wob)
+    lathe(P, 'stuoia', [(r * .97, h), (r * .93, h * .9), (r * .9, h * .45), (r * .74, .03)], c, seg=16, tex=.5)   # parete interna
+    ring(P, 'corda', Vector(c) + Vector((0, 0, h + .004)), (0, 0, 1), r * 1.0, r=.016, seg=16)
+    fill = 'argilla' if seed % 3 == 0 else 'terra'
+    lathe(P, fill, [(r * .9, h * .62), (r * .5, h * .7), (0, h * .74)], c, seg=12, tex=.4)
+    if lid: lathe(P, 'stuoia', [(r * 1.05, h + .02), (r * .7, h + .07), (0, h + .09)], c, seg=16, tex=.5)
+def mat_flat(P, c, w=1.0, d=1.6, rot=0, seed=0):
+    """Stuoia stesa: un telo di fibre con i bordi appena rialzati e un capo arricciato."""
+    cx, cy, cz = c; nx, ny = 6, 9; R = Matrix.Rotation(rot, 3, 'Z')
+    pts = [[None] * (ny + 1) for _ in range(nx + 1)]
+    for i in range(nx + 1):
+        for j in range(ny + 1):
+            u, v = i / nx - .5, j / ny
+            z = .012 + .02 * (abs(u) > .45) + (.09 * max(0, (v - .85) / .15) ** 2) + .006 * noise.noise(Vector((i, j, seed)))
+            pts[i][j] = Vector((cx, cy, cz)) + R @ Vector((u * w, (v - .5) * d, z))
+    for i in range(nx):
+        for j in range(ny):
+            q = [pts[i][j], pts[i + 1][j], pts[i + 1][j + 1], pts[i][j + 1]]
+            P.face(q, 'stuoia', [(i * w / nx / .5, j * d / ny / .5), ((i + 1) * w / nx / .5, j * d / ny / .5), ((i + 1) * w / nx / .5, (j + 1) * d / ny / .5), (i * w / nx / .5, (j + 1) * d / ny / .5)])
+            P.face(q[::-1], 'stuoia', [(0, 0)] * 4)
+def broken_jar(P, c, s=1.0, seed=0):
+    """Giara rotta coricata: la meta' inferiore con il bordo spezzato, e i cocci attorno."""
+    rnd = random.Random(seed)
+    def cut(p, a, r, z):   # bordo frastagliato: le spire alte scendono di quantita' diverse attorno al giro
+        if z > .2 * s: p.z = .2 * s + (p.z - .2 * s) * (.25 + .75 * (.5 + .5 * math.sin(a * 3 + seed) * math.cos(a * 5 - seed)))
+        return p
+    prof = [(0, 0), (.09, .01), (.18, .12), (.22, .32), (.2, .46)]
+    inner = [(.185, .44), (.2, .32), (.165, .13), (.08, .03)]
+    J = Part(); lathe(J, 'argilla', [(r * s, z * s) for r, z in prof], (0, 0, 0), seg=14, tex=.8, deform=cut)
+    lathe(J, 'argilla', [(r * s, z * s) for r, z in inner], (0, 0, 0), seg=14, tex=.8, deform=cut)
+    M = Matrix.Translation(Vector(c) + Vector((0, 0, .19 * s))) @ Matrix.Rotation(math.radians(84), 4, 'Y') @ Matrix.Translation((0, 0, -.22 * s))
+    merge(P, J, M)
+    shards(P, Vector(c) + Vector((.45 * s, 0, 0)), n=5, spread=.4 * s, seed=seed + 1)
+def shards(P, c, n=6, spread=.5, seed=0):
+    """Cocci di terracotta: pezzi curvi di parete, appoggiati in piano o di sbieco."""
+    rnd = random.Random(seed)
+    for k in range(n):
+        sz = rnd.uniform(.05, .12); a0 = rnd.uniform(0, 6.28); da = sz / .2
+        px, py = rnd.uniform(-1, 1) * spread, rnd.uniform(-1, 1) * spread
+        R = Matrix.Translation(Vector(c) + Vector((px, py, .012))) @ Matrix.Rotation(rnd.uniform(0, 6.28), 4, 'Z') @ Matrix.Rotation(rnd.uniform(1.2, 1.7), 4, 'X')
+        S = Part()
+        for i in range(3):
+            for sd in (0, 1):
+                r = .2 - sd * .012
+                a, b = a0 + da * i / 3, a0 + da * (i + 1) / 3
+                q = [Vector((math.cos(a) * r - .2, math.sin(a) * r, 0)), Vector((math.cos(b) * r - .2, math.sin(b) * r, 0)), Vector((math.cos(b) * r - .2, math.sin(b) * r, sz * rnd.uniform(.7, 1))), Vector((math.cos(a) * r - .2, math.sin(a) * r, sz))]
+                S.face(q if sd == 0 else q[::-1], 'argilla')
+        merge(P, S, R)
+def firewood(P, c, n=9, L=.9, seed=0):
+    """Catasta di legna da ardere: rami spaccati a strati incrociati."""
+    rnd = random.Random(seed); cx, cy, cz = c
+    for k in range(n):
+        lay = k // 3; a = (lay % 2) * math.pi / 2 + rnd.uniform(-.15, .15); off = (k % 3 - 1) * .13
+        z = cz + .045 + lay * .08; d = Vector((math.cos(a), math.sin(a), 0)); o = Vector((-math.sin(a), math.cos(a), 0)) * off
+        r = rnd.uniform(.03, .045); l = L * rnd.uniform(.8, 1.05)
+        log(P, 'legno', Vector((cx, cy, z)) + o - d * l / 2, Vector((cx, cy, z + rnd.uniform(-.02, .02))) + o + d * l / 2, r, r * .85, seg=6, rings=3, wob=.015, tex=.8, seed=seed + k)
+def faggot(P, c, rot=0, seed=0):
+    """Fascina di sterpi legata con la corda, per il forno e il fuoco."""
+    rnd = random.Random(seed); cx, cy, cz = c; d = Vector((math.cos(rot), math.sin(rot), 0)); o = Vector((-math.sin(rot), math.cos(rot), 0))
+    for k in range(11):
+        u, v = rnd.uniform(-.09, .09), rnd.uniform(0, .16)
+        b = Vector((cx, cy, cz + .03 + v)) + o * u; l = rnd.uniform(1.0, 1.3)
+        log(P, 'spine', b - d * l / 2, b + d * l / 2 + Vector((0, 0, rnd.uniform(-.03, .05))), .013, .006, seg=5, rings=2, wob=.03, tex=.5, seed=seed + k)
+    for t in (-.25, .25): ring(P, 'corda', Vector((cx, cy, cz + .11)) + d * t, d, .1, r=.01)
+def straw_heap(P, c, r=.9, h=.35, seed=0):
+    """Mucchio di paglia sciolta (Esodo 5:7, 12): cupola bassa e irregolare con ciuffi che sporgono."""
+    rnd = random.Random(seed)
+    def lumpy(p, a, rr, z): k = 1 + .18 * noise.noise(Vector((math.cos(a) * 2, math.sin(a) * 2, z * 4 + seed))); return Vector((p.x * k, p.y * k, p.z * (1 + .2 * noise.noise(Vector((a, seed, 1))))))
+    lathe(P, 'stuoia', [(r, 0), (r * .92, h * .3), (r * .7, h * .7), (r * .35, h * .95), (0, h)], c, seg=18, tex=.7, deform=lumpy)
+    for k in range(14):   # fili che sporgono e qualche manciata caduta attorno
+        a = rnd.uniform(0, 6.28); rr = r * rnd.uniform(.6, 1.15); b = Vector(c) + Vector((math.cos(a) * rr, math.sin(a) * rr, .02 + .25 * max(0, 1 - rr / r) * h / .35))
+        e = b + Vector((math.cos(a + rnd.uniform(-.8, .8)) * .25, math.sin(a + rnd.uniform(-.8, .8)) * .25, rnd.uniform(-.02, .06)))
+        log(P, 'stuoia', b, e, .012, .006, seg=4, rings=1, wob=0, tex=.3, seed=k)
+
+OG = {}
+P = Part(); basket(P, (0, 0, 0), seed=1); OG['og_cesta'] = P
+P = Part(); basket(P, (-.25, 0, 0), r=.2, h=.26, seed=3); basket(P, (.22, .12, 0), r=.3, h=.14, seed=6); basket(P, (.05, -.32, 0), r=.17, h=.34, seed=4, lid=True); OG['og_ceste'] = P
+P = Part(); mat_flat(P, (0, 0, 0), seed=2); OG['og_stuoia'] = P
+P = Part(); log(P, 'stuoia', (-.5, 0, .1), (.5, 0, .11), .1, .1, seg=12, rings=4, wob=.01, tex=.5, seed=5)
+for t in (-.3, .3): ring(P, 'corda', (t, 0, .1), (1, 0, 0), .102, r=.009)
+mat_flat(P, (.0, .55, 0), w=.8, d=.7, rot=.3, seed=8); OG['og_stuoia_rotolo'] = P
+P = Part(); broken_jar(P, (0, 0, 0), seed=3); OG['og_giara_rotta'] = P
+P = Part(); shards(P, (0, 0, 0), n=8, spread=.45, seed=9); OG['og_cocci'] = P
+P = Part(); firewood(P, (0, 0, 0), seed=4); OG['og_legna'] = P
+P = Part(); faggot(P, (0, 0, 0), seed=7); faggot(P, (.05, .32, 0), rot=.2, seed=17); OG['og_fascine'] = P
+P = Part(); straw_heap(P, (0, 0, 0), seed=5); OG['og_paglia'] = P
+P = Part(); straw_bundles(P, (0, 0, 0), n=2, seed=9); OG['og_covoni'] = P
+for n, P in OG.items():
+    variant(n, [P], (.8, .8))
+
 # pezzi del kit da soli, come riferimento per comporre altro in Blender
 kit = [('kit_muro_080', wall_piece(.8)), ('kit_muro_finestra_080', wall_piece(.8, win_hole)), ('kit_muro_porta_240', wall_piece(2.4, door_hole)),
        ('kit_angolo', corner_piece(()))]
@@ -350,7 +455,7 @@ if BAKE:
 for n in names: VARIANTS[n].location = (0, 0, 0)
 # livello di dettaglio <variante>__lod1 (30 % dei triangoli) solo per case e tende, ripetute e viste da lontano:
 # recinto e magazzino sono pezzi unici e un secondo livello costerebbe piu' da scaricare di quanto fa risparmiare
-lods = [l for n in names if n.startswith(('casa_', 'tenda_')) for l in crea_lod(VARIANTS[n], rapporti=(.3,))]
+lods = [l for n in names if n.startswith(('casa_', 'tenda_', 'og_')) for l in crea_lod(VARIANTS[n], rapporti=(.3,))]
 esporta(os.path.join(HERE, 'kit_ambienti_raw.glb'), [VARIANTS[n] for n in names] + lods, texture='NONE', colori='ACTIVE')
 for l in lods: bpy.data.objects.remove(l)
 for i, n in enumerate(names): VARIANTS[n].location = ((i % 4) * 30, (i // 4) * 30, 0)

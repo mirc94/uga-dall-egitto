@@ -34,13 +34,13 @@
  },
  "kit_ambienti": {
   "sorgente": "blender/kit_ambienti.py",
-  "aggiornato": "2026-12-15 12:45",
+  "aggiornato": "2026-12-17 21:31",
   "file": "models/env/kit_ambienti.glb",
-  "kB": 1043,
-  "kB_grezzo": 2508,
+  "kB": 1283,
+  "kB_grezzo": 2960,
   "triangoli_per_lod": [
-   29870,
-   3696
+   34614,
+   4915
   ],
   "clip": {},
   "avvisi": [],
@@ -470,7 +470,7 @@
  },
  "terreno": {
   "sorgente": "blender/terreno.py",
-  "aggiornato": "2026-12-15 12:45",
+  "aggiornato": "2026-12-17 21:28",
   "uscite": [
    "models/env/terreno.bin"
   ]

@@ -56,7 +56,7 @@ def ao_kit():
 voce('atlante', comando=[PY, B('atlante_texture.py')], dipende=[B('atlante_texture.py')] + sorted(glob.glob(R('tex', '*_albedo.jpg')) + glob.glob(R('tex', '*_normal.jpg'))),
      uscite=[R('js', 'atlante.js'), R('tex', 'atlante_colore_1k.webp')], minuti=1)
 voce('carte_piante', comando=[PY, B('carte_piante.py')], dipende=[B('carte_piante.py')], uscite=[R('tex', 'orzo.png'), R('tex', 'canne.png')], minuti=2)
-voce('terreno', comando=[PY, B('terreno.py')], dipende=[B('terreno.py')], uscite=[R('models', 'env', 'terreno.bin')], minuti=2)
+voce('terreno', comando=[PY, B('terreno.py')], dipende=[B('terreno.py')], uscite=[R('models', 'env', 'terreno.bin'), R('models', 'env', 'terreno_suolo.png'), R('tex', 'decal_suolo.webp'), R('tex', 'solchi.webp')], minuti=2)
 voce('kit_ambienti', comando=[PY, B('kit_ambienti.py')], bake=['--bake'], dipende=[B('kit_ambienti.py'), B('kit_lib.py')],
      grezzo=B('kit_ambienti_raw.glb'), finale=R('models', 'env', 'kit_ambienti.glb'), uscite=[R('models', 'env', 'kit_ambienti_ao.webp')],
      dopo=ao_kit, minuti=1, minuti_bake=12)

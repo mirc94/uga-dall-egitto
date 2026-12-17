@@ -11,6 +11,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { LUCE_CASA } from './luce_casa.js';
 import { loadLuce, setLuce, setRim, RIM, probeMaterial, makeAmbUniform, fillAmbUniform, sampleLuce3, zoneEnv, AMB3_VERTEX, AMB3_FRAGMENT_HEAD, AMB3_FRAGMENT, RIM_FRAGMENT } from './luce.js';
 import { createGrading, stepGrading } from './grado.js';
+import { createSuolo } from './suolo.js';
 import { stepNebbia, createCascades, createContatti, createShaft, SHAFT_TIME } from './atmosfera.js';
 
 /* =====================================================================
@@ -514,7 +515,7 @@ function gateWall(x, cond) {
    ===================================================================== */
 function oven(x, z) { const g = lathe([[.55, 0], [.55, .2], [.48, .55], [.28, .8], [.2, .82], [0, .82]], 18); const m = new THREE.Mesh(g, MAT.brickRaw); m.position.set(x, heightAt(x, z), z); m.castShadow = m.receiveShadow = true; scene.add(m); col(x - .6, x + .6, z - .6, z + .6); }
 // case del villaggio: varianti composte con il kit di Blender (blender/kit_ambienti.py), porta verso il centro
-const KIT_PLACE = [], NIGHT_MATS = [];
+const KIT_PLACE = [], NIGHT_MATS = [], OG_SHADOWS = [];
 const KIT_FOOT = { casa_A: [-3.2, 4.0, 2.4], casa_B: [-3.6, 4.5, 2.4], casa_C: [-3.2, 2.4, 2.0] };   // x min, x max, mezza profondita'
 function house(cx, cz, v) {
   const ry = cz > 0 ? Math.PI : 0, s = ry ? -1 : 1, [a, b, d] = KIT_FOOT[v];
@@ -672,19 +673,32 @@ const fires = [];
 /* ---------- kit di ambienti costruito in Blender: case di Gosen, recinto, tende, magazzino in costruzione ---------- */
 {
   KIT_PLACE.push(['cantiere_magazzino', -72, 36, Math.PI]); col(-78, -66, 31.5, 40.5);   // citta'-deposito in costruzione (Esodo 1:11)
+  // oggetti sparsi del kit (ceste, stuoie, giare rotte, legna, paglia) nei punti dei Geometry Nodes di blender/terreno.py;
+  // si scartano quelli che cadrebbero dentro case, tende, fuochi e muri. Sotto ognuno, una macchia d'ombra sul terreno.
+  const OG_R = { og_paglia: 1.0, og_covoni: .8, og_cesta: .3, og_ceste: .55, og_giara_rotta: .4, og_cocci: .45, og_stuoia: .85, og_stuoia_rotolo: .65, og_legna: .55, og_fascine: .65 };
+  for (const [name, a] of Object.entries(TERR?.piante || {})) {
+    if (!name.startsWith('og_')) continue;
+    for (let i = 0; i < a.length; i += 4) {
+      const x = a[i], z = a[i + 1], r = OG_R[name] || .5;
+      if (COL.some(b => x > b.x0 - r - .3 && x < b.x1 + r + .3 && z > b.z0 - r - .3 && z < b.z1 + r + .3)) continue;
+      const s = .85 + (a[i + 3] - .75) / .55 * .3;
+      KIT_PLACE.push([name, x, z, a[i + 2], s]); OG_SHADOWS.push([x, z, r * s * 1.15, name === 'og_cocci' ? .25 : .55]);
+    }
+  }
   const ao = T('models/env/kit_ambienti_ao.webp'); ao.flipY = false; ao.colorSpace = THREE.NoColorSpace; ao.channel = 1; ao.wrapS = ao.wrapT = THREE.ClampToEdgeWrapping;
   const tint = (m, c) => { const k = m.clone(); k.color = new THREE.Color(c); return k; };
   const BASE = {
     mattone: MAT.brick, intonaco_fango: texMat('mud', { ns: .7, color: '#f6e9d3' }), terra: MAT.floor, legno: MAT.wood, palma: tint(MAT.wood, '#e9ddcb'),
     stuoia: MAT.straw, argilla: MAT.clay, pietra: MAT.stone, lana: texMat('tent', { normal: false, color: '#e8d6c2', roughness: 1 }),
     pelo_capra: tint(MAT.tent, '#6e6359'), corda: new THREE.MeshStandardMaterial({ color: '#8a7350', roughness: 1 }),
-    spine: tint(MAT.wood, '#7d7062'), sasso: MAT.stone,
+    spine: tint(MAT.wood, '#a08a72'), sasso: MAT.stone,
     finestra_luce: new THREE.MeshStandardMaterial({ color: '#1c1410', roughness: 1, emissive: '#ff9440', emissiveIntensity: 0 }),
     fuoco: new THREE.MeshStandardMaterial({ color: '#120a06', roughness: 1, emissive: '#ff6a1e', emissiveIntensity: 0 }),
   };
   const KM = {};
-  const kitMat = n => KM[n] || (KM[n] = (() => {
-    const m = (BASE[n] || MAT.wood).clone(); m.name = n; m.aoMap = ao; m.aoMapIntensity = .85;
+  // gli oggetti sparsi sono piccoli e sottili: la loro occlusione cotta va attenuata, o rami e corde diventano neri
+  const kitMat = (n, og = false) => KM[n + og] || (KM[n + og] = (() => {
+    const m = (BASE[n] || MAT.wood).clone(); m.name = n; m.aoMap = ao; m.aoMapIntensity = og ? .4 : .85;
     if (n === 'finestra_luce' || n === 'fuoco') NIGHT_MATS.push(m);
     if (n === 'mattone') { m.onBeforeCompile = plasterPatch; m.customProgramCacheKey = () => 'kitBrick'; }
     if (n === 'pelo_capra') m.side = THREE.DoubleSide;
@@ -704,13 +718,14 @@ const fires = [];
         const lv = [];
         r.traverse(o => {
           if (!o.isMesh) return;
-          const local = o.matrixWorld.clone(), im = new THREE.InstancedMesh(o.geometry, kitMat(o.material.name), list.length);
+          const local = o.matrixWorld.clone(), im = new THREE.InstancedMesh(o.geometry, kitMat(o.material.name, name.startsWith('og_')), list.length);
           const M = mats.map(m => m.clone().multiply(local)); M.forEach((m, i) => im.setMatrixAt(i, m));
-          im.name = (li ? 'KL|' : 'K|') + name; im.castShadow = li < 2; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
+          im.name = (li ? 'KL|' : 'K|') + name; im.castShadow = name.startsWith('og_') ? li === 0 : li < 2; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
           lv.push({ im, M });
         });
         set.levels.push(lv);
       });
+      if (name.startsWith('og_')) set.levels.push([]);   // oggetti piccoli: oltre i 75 m non si disegnano
       KIT_SETS.push(set);
       if (name.startsWith('casa_')) kitDoors(root, mats);
     }
@@ -1795,6 +1810,7 @@ if (location.search.includes('esporta-luce')) {
 let lastPhaseCheck = 0;
 /* ---------- atmosfera: raggi della colonna, fasci dalle porte, ombre di contatto ---------- */
 const CONTACT = createContatti(scene, heightAt);
+const SUOLO = createSuolo(scene, TERR, heightAt, OG_SHADOWS);
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _uv = new THREE.Vector2(), _foot = [];
 function stepAtmo(t, dt) {
   SHAFT_TIME.value = t;
@@ -1834,7 +1850,7 @@ function stepAtmo(t, dt) {
     if (!r.mesh.visible) continue;
     const bb = r.mesh.geometry.boundingBox, sx = (bb.max.x - bb.min.x) * r.scale, sz = (bb.max.z - bb.min.z) * r.scale;
     const lift = r.jump > 0 ? Math.sin((1 - r.jump) * Math.PI) * .25 : 0;
-    CONTACT.add(r.x, r.z, sx * .95, sz * .85, r.yaw, .55, lift ? heightAt(r.x, r.z) + lift : null);
+    CONTACT.add(r.x, r.z, sx * .8, sz * .75, r.yaw, .32, lift ? heightAt(r.x, r.z) + lift : null);
   }
   CONTACT.end();
 }

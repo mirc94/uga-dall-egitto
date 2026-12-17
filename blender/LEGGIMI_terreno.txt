@@ -1,0 +1,23 @@
+IL TERRENO (blender/terreno.py, js/env.js, js/suolo.js)
+
+Suolo
+  terreno.py cuoce models/env/terreno_suolo.png (25 cm per pixel): R argilla del limo, G sabbia chiara portata dal vento,
+  B terra battuta (sentiero, aie, piste, cantiere), A fango fresco (vasca dei mattoni, pozzo). PNG e non WebP: il WebP
+  mescola i canali.
+  Lo shader del terreno (env.js, makeGround) prende la sabbia due volte, ruotata e spostata, e le mescola con un rumore
+  lento (niente piu' ripetizione a vista); entro ~15 m aggiunge un secondo livello di grana e rilievo; l'argilla usa la
+  texture del fango asciutto con le crepe.
+
+Segni sul terreno (decal, js/suolo.js)
+  Impronte in fila lungo le piste (Geometry Nodes su curve: passo di 36 cm, piede destro e sinistro), impronte sparse
+  sulle aie, zoccoli delle greggi, macchie di fango attorno alla vasca, solchi dei carri dal magazzino al cantiere e
+  lungo la strada fino al muro di Gosen, ombra sotto ogni oggetto sparso. Moltiplicano il colore del suolo e svaniscono
+  oltre 22-40 m (solchi 35-70 m). Texture: tex/decal_suolo.webp (atlante 4 x 2) e tex/solchi.webp, disegnate da terreno.py.
+  Piste, solchi e punti di interesse: sezione 5 di terreno.py.
+
+Oggetti sparsi (kit)
+  kit_ambienti.py: og_cesta, og_ceste, og_stuoia, og_stuoia_rotolo, og_giara_rotta, og_cocci, og_legna, og_fascine,
+  og_paglia, og_covoni (con livello di dettaglio). terreno.py li distribuisce con i Geometry Nodes come le piante
+  (densita' per zona in OGD: cantiere di Ramses, aie delle case di Gosen, accampamenti, attorno ai fuochi).
+  Il gioco scarta quelli che cadrebbero dentro case, tende, fuochi e muri; oltre 75 m non si disegnano.
+  Dopo una modifica:  python3 blender/esporta.py --solo kit_ambienti,terreno --bake

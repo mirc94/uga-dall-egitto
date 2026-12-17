@@ -111,6 +111,113 @@ keep *= 1 - ((np.abs(X - 38) < 1.5) & (Zg > -26.5))
 for k in DENS: DENS[k] *= keep
 DENS['papiro'] *= 1 - box_mask(-47, -41, -28, -20)                       # l'approdo dell'enigma 4 resta libero
 
+
+# ================================================================ 4. suolo: argilla, sabbia chiara, calpestio, fango (texture a 25 cm)
+# Variazioni ampie che rompono la ripetizione della sabbia: chiazze di argilla del limo del Nilo, sabbia chiara portata
+# dal vento, terra battuta dove si cammina, fango fresco attorno alla vasca dei mattoni e al pozzo.
+SX = np.arange(X0, X1 + 1e-6, .25); SZ = np.arange(Z0, Z1 + 1e-6, .25); SXg, SZg = np.meshgrid(SX, SZ)
+def fbm_np(x, z, seed, oct=4):
+    s, a, f = 0, .5, 1
+    for _ in range(oct): s = s + a * (vnoise(x * f + seed * 7.3, z * f - seed * 3.1) - .5); f *= 2.07; a *= .5
+    return s * 2       # circa -1..1
+def poly_dist_g(pts, Xg, Zg_):
+    dmin = np.full_like(Xg, 1e9)
+    for (ax, az), (bx, bz) in zip(pts[:-1], pts[1:]):
+        vx, vz = bx - ax, bz - az; L2 = vx * vx + vz * vz + 1e-9
+        t = np.clip(((Xg - ax) * vx + (Zg_ - az) * vz) / L2, 0, 1)
+        dmin = np.minimum(dmin, np.hypot(Xg - (ax + t * vx), Zg_ - (az + t * vz)))
+    return dmin
+def bm(x0, x1, z0, z1, soft, Xg, Zg_):
+    return sstep(x0 - soft, x0 + soft, Xg) * (1 - sstep(x1 - soft, x1 + soft, Xg)) * sstep(z0 - soft, z0 + soft, Zg_) * (1 - sstep(z1 - soft, z1 + soft, Zg_))
+n1 = fbm_np(SXg / 22, SZg / 22, 1); n2 = fbm_np(SXg / 9, SZg / 9, 2); n3 = fbm_np(SXg / 3.5, SZg / 3.5, 3)
+west = 1 - sstep(-34, -22, SXg)                    # Ràmses: piana di limo del Nilo
+nile_d = np.abs(SZg + 30)
+CLAY = sstep(.05, .35, n1 + .35 * n2) * (.35 + .65 * west) * (1 - sstep(38, 50, SXg))
+CLAY = np.maximum(CLAY, (1 - sstep(6, 11, nile_d)) * sstep(3.5, 5, nile_d) * (SXg < 40) * sstep(-.2, .3, n2 + .3))   # limo sulle rive
+CLAY = np.maximum(CLAY, bm(-100, -64, 8, 32, 2, SXg, SZg) * sstep(-.3, .2, n2) * .9)                                # cantiere dei mattoni
+CLAY = np.maximum(CLAY, (1 - sstep(4, 9, np.hypot(SXg + 70, SZg - 20))) * .95)                                       # attorno alla vasca
+PALE = sstep(.0, .3, -n1 + .4 * n3) * sstep(30, 46, SXg) * (SXg < 133)                                              # deserto: sabbia del vento
+PALE = np.maximum(PALE, sstep(.2, .5, n2) * .5 * (1 - west) * (1 - sstep(4, 14, np.abs(SZg))) * (SXg > 38))
+PALE *= 1 - CLAY * .8
+# calpestio: sentiero, aie attorno al pozzo e alle case, cantiere, accampamenti, piste (piu' sotto, con le impronte)
+path_d = np.abs(SZg + np.sin(SXg * .05) * 1.2)
+TRAMP = (1 - sstep(1.2, 2.6, path_d + .5 * n3)) * (SXg < SEA_X)
+TRAMP = np.maximum(TRAMP, (1 - sstep(3, 7, np.hypot(SXg + 12, SZg - 3) + n3)) * .9)                                  # pozzo di Gosen
+HOUSES_G = [(-20, -14), (-4, 16), (10, -16), (29, -14), (31, 14), (-22, 18), (8, 16)]
+for hx, hz in HOUSES_G:
+    dz = hz - np.sign(hz) * 3.2                                                                                       # aia davanti alla porta
+    TRAMP = np.maximum(TRAMP, (1 - sstep(1.5, 4, np.hypot((SXg - hx) * .8, SZg - dz) + n3 * .8)) * .85)
+TRAMP = np.maximum(TRAMP, bm(-100, -64, 8, 32, 2, SXg, SZg) * sstep(-.4, .1, n2) * .8)
+for (xa, xb, za, zb) in [(46, 66, 7, 28), (46, 66, -28, -7), (94, 126, 29, 40), (94, 126, -40, -29)]:
+    TRAMP = np.maximum(TRAMP, bm(xa, xb, za, zb, 3, SXg, SZg) * sstep(-.5, .2, n2) * .7)
+TRAMP = np.maximum(TRAMP, (1 - sstep(1.5, 4, np.hypot(SXg - 2, SZg + 9) + n3)) * .7)                                 # recinto delle pecore
+MUDF = (1 - sstep(3.2, 6.5, np.hypot(SXg + 70, SZg - 20) + 1.3 * n2 + .6 * n3)) * sstep(-.2, .25, n3 + .25)           # schizzi e pozze attorno alla vasca
+MUDF = np.maximum(MUDF, (1 - sstep(1.2, 2.6, np.hypot(SXg + 12, SZg - 3) + .6 * n3)) * sstep(1.0, 1.3, np.hypot(SXg + 12, SZg - 3)) * .8)   # acqua versata al pozzo
+
+# ================================================================ 5. piste, impronte, solchi dei carri
+# piste a mano: dal punto A al punto B con curve morbide; ogni pista e' percorsa da piu' persone
+rs = np.random.RandomState(41)
+def trail(a, b, wig=1.2, step=1.5):
+    a, b = np.array(a, float), np.array(b, float); L = np.linalg.norm(b - a); n = max(2, int(L / step))
+    t = np.linspace(0, 1, n); p = a[None] + (b - a)[None] * t[:, None]; nrm = np.array([-(b - a)[1], (b - a)[0]]) / max(L, 1e-6)
+    ph = rs.uniform(0, 6.3); off = wig * (np.sin(t * np.pi * rs.uniform(1, 2.5) + ph) * np.sin(t * np.pi)) * min(1, L / 10)
+    return p + nrm[None] * off[:, None]
+TRAILS = []
+PIT, WELL = (-70, 20), (-12, 3)
+for b in [(-84, 13), (-80, 24.2), (-90, 24.5), (-76, 13), (-96.5, 19.5), (-73, 14), (-70, 8), (-64, 25)]: TRAILS.append(trail(PIT, b))
+for hx, hz in HOUSES_G: TRAILS.append(trail(WELL, (hx, hz - np.sign(hz) * 3.0), wig=2.5))
+TRAILS += [trail(WELL, (2, -6.8)), trail((2, -6.8), (8, -1.5)), trail((-12, 3), (-12, -1.8))]
+for cx, cz in [(56, 17), (56, -17), (110, 34), (110, -34)]: TRAILS.append(trail((cx, np.sign(cz) * 2), (cx + rs.uniform(-3, 3), cz), wig=2))
+for fx, fz in [(60, 5), (112, 9), (103, -9), (52, -6)]: TRAILS.append(trail((fx, fz), (fx + rs.uniform(-6, 6), np.sign(fz) * 1.5), wig=1))
+for tr in TRAILS:
+    d = poly_dist_g(tr, SXg, SZg); TRAMP = np.maximum(TRAMP, (1 - sstep(.35, 1.1, d)) * .75)
+# solchi dei carri: dal magazzino in costruzione al cantiere e lungo la strada fino al muro di Gosen (Esodo 1:11)
+RUTS = [trail((-72, 31), (-78, 24), wig=.6, step=.5), trail((-78, 24), (-90, 10), wig=.8, step=.5),
+        np.array([[x, -np.sin(x * .05) * 1.2 + .9] for x in np.arange(-124, -31, .5)]), trail((-90, 10), (-96, 1.5), wig=.5, step=.5),
+        trail((-64, 30), (-61, 2.2), wig=.7, step=.5)]
+for rt in RUTS:
+    d = poly_dist_g(rt, SXg, SZg); TRAMP = np.maximum(TRAMP, (1 - sstep(.6, 1.4, d)) * .6)
+SUOLO = np.stack([CLAY, PALE, TRAMP, MUDF], -1)
+
+
+# ================================================================ 6. oggetti sparsi del kit e macchie: densita' per i Geometry Nodes
+def at(arr):   # dalla griglia a 25 cm a quella a 50 cm del terreno
+    return arr[::2, ::2][:NZ, :NX]
+keepO = np.ones_like(X)
+keepO *= sstep(2.2, 3.0, np.abs(Zg + np.sin(X * .05) * 1.2))
+for (px, pz) in PUZ: keepO *= sstep(3.0, 4.5, np.hypot(X - px, Zg - pz))
+for (x0, x1, z0, z1) in [(-112, -92, 30, 99), (-49, -31, 25, 99), (-112, -92, -22, -4), (13.5, 22.5, -3.7, 3.7), (-2.3, 6.3, -11.8, -6.2),
+                         (-79, -65, 31, 41), (-47, -37, -28, -25), (-92.6, -75, 13.4, 23.6), (-73.6, -66.4, 16.4, 23.6)]:
+    keepO *= 1 - box_mask(x0, x1, z0, z1, .3)
+keepO *= (np.abs(X + 30) > 2) * (np.abs(X - 38) > 2) * (np.abs(Zg + 30) > 8) * (X < 132)
+ramses = box_mask(-104, -60, 6, 34, 2); gos = box_mask(-28, 36, -24, 24, 2) * (1 - box_mask(-27, -9, 24, 41)) * (1 - box_mask(12, 30, 22, 40))
+camps = sum(box_mask(xa, xb, za, zb, 2) for (xa, xb, za, zb) in [(46, 66, 7, 28), (46, 66, -28, -7), (94, 126, 29, 40), (94, 126, -40, -29)])
+near_house = np.zeros_like(X)
+for hx, hz in HOUSES_G:
+    d = np.hypot((X - hx) * .7, Zg - hz); near_house = np.maximum(near_house, sstep(2.8, 3.6, d) * (1 - sstep(5.5, 8, d)))
+near_fire = np.zeros_like(X)
+for fx, fz in [(60, 5), (112, 9), (103, -9), (52, -6), (-12, 3)]: d = np.hypot(X - fx, Zg - fz); near_fire = np.maximum(near_fire, sstep(1.2, 1.8, d) * (1 - sstep(3, 5, d)))
+pitd = np.hypot(X + 70, Zg - 20)
+OGD = {
+  'og_paglia':        ramses * box_mask(-101, -93, 12, 30, 1) * .05 + gos * near_house * .004,
+  'og_covoni':        ramses * box_mask(-101, -92, 10, 30, 1) * .05 + gos * near_house * .012 + gos * box_mask(-30, 32, 19, 24, 1) * .03,
+  'og_cesta':         ramses * .008 + (sstep(3.4, 4, pitd) * (1 - sstep(5, 7, pitd))) * .12 + gos * near_house * .03 + camps * .006,
+  'og_ceste':         gos * near_house * .025 + camps * .005 + ramses * .002,
+  'og_giara_rotta':   ramses * .01 + gos * near_house * .025 + camps * .005,
+  'og_cocci':         ramses * .03 + gos * .006 + camps * .005 + (np.abs(Zg + np.sin(X * .05) * 1.2) < 5) * (X > -125) * (X < 132) * .002,
+  'og_stuoia':        camps * .01 + gos * near_house * .015,
+  'og_stuoia_rotolo': camps * .008 + gos * near_house * .01,
+  'og_legna':         near_fire * .09 + gos * near_house * .012 + camps * .002,
+  'og_fascine':       near_fire * .05 + gos * near_house * .018 + camps * .003,
+}
+for k, v in OGD.items(): DENS[k] = v * keepO * 3.5
+# macchie di fango attorno alla vasca e al pozzo
+DENS['fango'] = at(MUDF) * 1.6 + (1 - sstep(3.0, 3.6, pitd)) * sstep(2.7, 3.0, pitd) * 3
+# impronte sparse sul sentiero e sulle aie (oltre a quelle lungo le piste), zoccoli delle greggi verso est (Esodo 12:38)
+DENS['impronte'] = at(TRAMP) * 1.2
+DENS['zoccoli'] = ((1 - sstep(1.5, 3.2, np.abs(Zg + np.sin(X * .05) * 1.2))) * sstep(-34, -20, X) * (X < 132) * 1.6
+                   + (1 - sstep(2, 6, np.hypot(X - 2, Zg + 9))) * 3 + camps * .4)
+
 # ================================================================ mesh in Blender e Geometry Nodes
 H = BASE + OFF
 me = bpy.data.meshes.new('terreno')
@@ -150,7 +257,12 @@ def scatter_group(name, dmin, dmax, seed):
     L(st2.outputs['Geometry'], go.inputs[0])
     return ng
 
-SPEC = {'papiro': (.42, 1.6, 3), 'canne': (.32, 3.2, 5), 'orzo': (.36, 4.0, 7), 'sassi': (.45, 1.4, 9)}
+SPEC = {'papiro': (.42, 1.6, 3), 'canne': (.32, 3.2, 5), 'orzo': (.36, 4.0, 7), 'sassi': (.45, 1.4, 9),
+        # oggetti del kit: la densita' e' gia' in punti per m2 (OGD), la distanza minima li tiene separati
+        'og_paglia': (4.0, 1, 21), 'og_covoni': (2.5, 1, 22), 'og_cesta': (1.4, 1, 23), 'og_ceste': (3.0, 1, 24), 'og_giara_rotta': (2.5, 1, 25),
+        'og_cocci': (1.5, 1, 26), 'og_stuoia': (2.4, 1, 27), 'og_stuoia_rotolo': (2.4, 1, 28), 'og_legna': (2.0, 1, 29), 'og_fascine': (1.8, 1, 30),
+        # decal: macchie di fango, impronte sparse, zoccoli
+        'fango': (.35, 1, 31), 'impronte': (.45, 1, 32), 'zoccoli': (.3, 1, 33)}
 POINTS = {}
 for name, (dmin, dmax, seed) in SPEC.items():
     o = bpy.data.objects.new(f'piante_{name}', me); scn.collection.objects.link(o)
@@ -158,12 +270,116 @@ for name, (dmin, dmax, seed) in SPEC.items():
     dg = bpy.context.evaluated_depsgraph_get(); ev = o.evaluated_get(dg); em = ev.to_mesh()
     n = len(em.vertices); co = np.empty(n * 3, np.float32); em.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
     r = np.empty(n, np.float32); s = np.empty(n, np.float32)
-    em.attributes['rot'].data.foreach_get('value', r); em.attributes['scala'].data.foreach_get('value', s)
+    if n: em.attributes['rot'].data.foreach_get('value', r); em.attributes['scala'].data.foreach_get('value', s)
     POINTS[name] = np.stack([co[:, 0], -co[:, 1], r, s], 1).astype(np.float32)
     ev.to_mesh_clear(); print(name, n, 'punti')
 
+
+# impronte in fila lungo le piste: Geometry Nodes su curve (ricampiona a passo d'uomo, punti con tangente),
+# poi piede sinistro e destro alternati di lato. Ogni pista e' percorsa da due o tre persone.
+def walkers():
+    out = []
+    for tr in TRAILS:
+        for w in range(rs.randint(2, 4)):
+            tang = np.gradient(tr, axis=0); tang /= np.linalg.norm(tang, axis=1, keepdims=True) + 1e-9
+            nrm = np.stack([-tang[:, 1], tang[:, 0]], 1); off = rs.uniform(-.45, .45) + .15 * np.sin(np.arange(len(tr)) * rs.uniform(.3, .8))
+            p = tr + nrm * off[:, None]; out.append(p if rs.rand() < .5 else p[::-1])
+    return out
+def curve_points(name, polylines, step, seed):
+    cu = bpy.data.curves.new(name, 'CURVE'); cu.dimensions = '3D'
+    for pl in polylines:
+        sp = cu.splines.new('POLY'); sp.points.add(len(pl) - 1)
+        for i, (x, z) in enumerate(pl): sp.points[i].co = (x, -z, 0, 1)
+    o = bpy.data.objects.new(name, cu); scn.collection.objects.link(o)
+    ng = bpy.data.node_groups.new(f'passi_{name}', 'GeometryNodeTree')
+    ng.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
+    ng.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    N = ng.nodes; L = ng.links.new; gi, go = N.new('NodeGroupInput'), N.new('NodeGroupOutput')
+    rsm = N.new('GeometryNodeResampleCurve'); rsm.inputs['Mode'].default_value = 'Length'; rsm.inputs['Length'].default_value = step
+    c2p = N.new('GeometryNodeCurveToPoints'); c2p.mode = 'EVALUATED'
+    tan = N.new('GeometryNodeInputTangent'); idx = N.new('GeometryNodeInputIndex')
+    st = N.new('GeometryNodeStoreNamedAttribute'); st.data_type = 'FLOAT_VECTOR'; st.domain = 'POINT'; st.inputs['Name'].default_value = 'tan'
+    st2 = N.new('GeometryNodeStoreNamedAttribute'); st2.data_type = 'INT'; st2.domain = 'POINT'; st2.inputs['Name'].default_value = 'passo'
+    p2v = N.new('GeometryNodePointsToVertices')
+    L(gi.outputs[0], rsm.inputs['Curve']); L(rsm.outputs['Curve'], st.inputs['Geometry']); L(tan.outputs['Tangent'], st.inputs['Value'])
+    L(st.outputs['Geometry'], c2p.inputs['Curve']); L(c2p.outputs['Points'], st2.inputs['Geometry']); L(idx.outputs['Index'], st2.inputs['Value'])
+    L(st2.outputs['Geometry'], p2v.inputs['Points']); L(p2v.outputs['Mesh'], go.inputs[0])
+    mod = o.modifiers.new('passi', 'NODES'); mod.node_group = ng
+    dg = bpy.context.evaluated_depsgraph_get(); ev = o.evaluated_get(dg); em = ev.to_mesh()
+    n = len(em.vertices); co = np.empty(n * 3, np.float32); em.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
+    tn = np.empty(n * 3, np.float32); em.attributes['tan'].data.foreach_get('vector', tn); tn = tn.reshape(-1, 3)
+    ix = np.empty(n, np.int32); em.attributes['passo'].data.foreach_get('value', ix); ev.to_mesh_clear()
+    return co[:, 0], -co[:, 1], tn[:, 0], -tn[:, 1], ix
+x_, z_, tx, tz, ix = curve_points('piste', walkers(), .36, 41)
+side = np.where(ix % 2 == 0, 1.0, -1.0)          # destro, sinistro
+nx_, nz_ = -tz, tx; nn = np.hypot(nx_, nz_) + 1e-9
+px, pz = x_ + nx_ / nn * side * .09, z_ + nz_ / nn * side * .09
+yaw = np.arctan2(tx, tz) + rs.normal(0, .12, len(px))
+keepT = rs.rand(len(px)) > .25                     # qualche impronta e' gia' stata cancellata dal vento
+POINTS['impronte_pista'] = np.stack([px, pz, yaw, side * rs.uniform(.92, 1.08, len(px))], 1)[keepT].astype(np.float32)
+print('impronte lungo le piste', int(keepT.sum()))
+
+# ================================================================ texture delle macchie (decal) e dei solchi
+import cv2
+def decal_atlas():
+    C = 256; A = np.ones((C * 2, C * 4, 4), np.float32); A[..., 3] = 0
+    yy, xx = np.mgrid[0:C, 0:C].astype(np.float32) / C
+    def put(i, rgb, a):
+        r, c = divmod(i, 4); A[r * C:(r + 1) * C, c * C:(c + 1) * C, :3] = rgb; A[r * C:(r + 1) * C, c * C:(c + 1) * C, 3] = np.clip(a, 0, 1)
+    def foot(sandal=False):
+        # pianta del piede destro (lunghezza lungo y): tallone, arco, avampiede e dita; dentro piu' scura, bordo un po' chiaro
+        u, v = (xx - .5) * 2.4, (yy - .5) * 1.2
+        heel = ((u - .02) / .24) ** 2 + ((v + .34) / .13) ** 2; ball = ((u + .03) / .33) ** 2 + ((v - .12) / .2) ** 2
+        arch = np.where((v > -.3) & (v < .05), np.abs(u + .05 * (v + .3)) / (.16 + .12 * (v + .3) / .35), 9)
+        f = np.minimum(np.minimum(heel, ball), arch ** 2)
+        if not sandal:
+            for k, (tu, tv, tr) in enumerate([(-.18, .38, .09), (-.05, .41, .07), (.06, .4, .065), (.15, .37, .06), (.23, .32, .055)]):
+                f = np.minimum(f, ((u - tu) ** 2 + (v - tv) ** 2) / tr ** 2)
+        else: f = np.minimum(f, ((u + .02) / .3) ** 2 + ((v - .3) / .14) ** 2)
+        core = 1 - sstep(.7, 1.0, f); rim = sstep(.9, 1.2, f) * (1 - sstep(1.2, 1.8, f))
+        rgb = np.ones((C, C, 3)) * (1 - .32 * core[..., None]) * np.array([1, .98, .96]) + rim[..., None] * .07
+        return rgb, np.maximum(core, rim * .8)
+    def hoof():
+        u, v = (xx - .5) * 2, (yy - .5) * 2; a = np.zeros_like(u)
+        for (cu, cv) in [(-.3, .35), (.3, .35), (-.32, -.4), (.28, -.42)]:   # due coppie di unghie divise (pecore e capre)
+            for s in (-1, 1): a = np.maximum(a, 1 - sstep(.6, 1, ((u - cu - s * .07) / .065) ** 2 + ((v - cv) / .14) ** 2))
+        return np.ones((C, C, 3)) * (1 - .38 * a[..., None]), a
+    def splat(seed):
+        r = np.random.RandomState(seed); u, v = (xx - .5) * 2, (yy - .5) * 2; ang = np.arctan2(v, u); rad = np.hypot(u, v)
+        edge = .55 + sum(r.uniform(.03, .1) * np.sin(ang * k + r.uniform(0, 6)) for k in range(2, 9))
+        a = 1 - sstep(edge - .12, edge, rad)
+        for k in range(10):                     # schizzi attorno
+            cu, cv, cr = r.uniform(-.9, .9), r.uniform(-.9, .9), r.uniform(.03, .09); a = np.maximum(a, 1 - sstep(cr * .6, cr, np.hypot(u - cu, v - cv)))
+        wet = .5 + .5 * (1 - sstep(.0, edge, rad))
+        rgb = np.ones((C, C, 3)) * (1 - .55 * a[..., None] * wet[..., None]) * np.array([1, .93, .86])
+        return rgb, a * .95
+    def blob():
+        rad = np.hypot(xx - .5, yy - .5) * 2; a = np.exp(-rad ** 2 * 3.5) * (1 - sstep(.85, 1, rad))
+        return np.ones((C, C, 3)) * .45, a * .8
+    for i, (rgb, a) in enumerate([foot(), foot(True), hoof(), splat(3), splat(8), splat(13), blob(), blob()]): put(i, rgb, a)
+    A = (np.clip(A, 0, 1) * 255 + .5).astype(np.uint8)
+    cv2.imwrite(os.path.join(REPO, 'tex', 'decal_suolo.webp'), cv2.cvtColor(A, cv2.COLOR_RGBA2BGRA), [cv2.IMWRITE_WEBP_QUALITY, 101])
+def rut_tex():
+    # striscia di 1,7 m (x) per 3,4 m (y), ripetibile lungo il solco: due solchi con fondo compatto e cordoli di terra smossa
+    W, H = 128, 256; u = (np.arange(W) + .5) / W * 1.7 - .85; v = np.arange(H) / H
+    r = np.random.RandomState(5); g = np.zeros((H, W))
+    for s in (-1, 1):
+        c = s * .55 + .02 * np.sin(v * 2 * np.pi * 2 + s)[:, None]
+        d = np.abs(u[None] - c)
+        g += (1 - sstep(.04, .09, d)) * 1.0 - (sstep(.08, .11, d) * (1 - sstep(.13, .2, d))) * .6
+    g += .15 * (r.rand(H, W) - .5); g = cv2.GaussianBlur(g.astype(np.float32), (0, 0), 1.2)
+    edge = 1 - sstep(.7, .85, np.abs(u))[None]
+    rgb = np.ones((H, W, 3)) * (1 - .3 * np.clip(g, 0, 1)[..., None]) + .06 * np.clip(-g, 0, 1)[..., None]
+    a = np.clip(np.abs(g) * 1.4, 0, 1) * edge
+    A = (np.clip(np.dstack([rgb, a]), 0, 1) * 255 + .5).astype(np.uint8)
+    cv2.imwrite(os.path.join(REPO, 'tex', 'solchi.webp'), cv2.cvtColor(A, cv2.COLOR_RGBA2BGRA), [cv2.IMWRITE_WEBP_QUALITY, 101])
+decal_atlas(); rut_tex()
+SU = (np.clip(SUOLO, 0, 1) * 255 + .5).astype(np.uint8)
+cv2.imwrite(os.path.join(REPO, 'models', 'env', 'terreno_suolo.png'), cv2.cvtColor(SU, cv2.COLOR_RGBA2BGRA), [cv2.IMWRITE_PNG_COMPRESSION, 9])   # PNG: i quattro canali restano indipendenti (WebP mescola i colori e azzera quelli sotto l'alfa nulla)
+
 # ================================================================ esportazione
-hdr = {'x0': X0, 'z0': Z0, 'dx': DX, 'nx': NX, 'nz': NZ, 'piante': {k: len(v) for k, v in POINTS.items()}}
+hdr = {'x0': X0, 'z0': Z0, 'dx': DX, 'nx': NX, 'nz': NZ, 'piante': {k: len(v) for k, v in POINTS.items()},
+       'suolo': [X0 - .125, Z0 - .125, len(SX) * .25, len(SZ) * .25], 'solchi': [[round(float(c), 2) for p in rt for c in p] for rt in RUTS]}
 off_mm = np.clip(np.round(OFF * 1000), -32000, 32000).astype(np.int16)
 spl = (np.clip(np.stack([DIRT, GREEN, WET], -1), 0, 1) * 255 + .5).astype(np.uint8)
 js = json.dumps(hdr).encode(); js += b' ' * ((4 - (len(js) + 8) % 4) % 4)

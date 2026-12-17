@@ -177,6 +177,10 @@ export function makeGround(scene, T) {
   f.setAttribute('splat', new THREE.BufferAttribute(fs, 3)); f.computeVertexNormals();
   const mat = new THREE.MeshStandardMaterial({ map: T('tex/sand_albedo.jpg', { srgb: true }), normalMap: T('tex/sand_normal.jpg'), normalScale: new THREE.Vector2(.8, .8), roughness: .97 });
   const dirt = T('tex/dirt_albedo.jpg', { srgb: true });
+  // suolo cotto in Blender (blender/terreno.py): R argilla, G sabbia chiara, B calpestio, A fango fresco, a 25 cm
+  const mudA = T('tex/mud_albedo.jpg', { srgb: true }), mudN = T('tex/mud_normal.jpg');
+  const tSuolo = new THREE.TextureLoader().load('models/env/terreno_suolo.png'); tSuolo.flipY = false; tSuolo.colorSpace = THREE.NoColorSpace;
+  const SB = new THREE.Vector4(...(TERR?.suolo || [0, 0, 1, 1]));
   // occlusione cotta in Cycles vista dall'alto (blender/luce_cotta.py): ombre morbide attorno a case, muri e oggetti fissi
   const tAo = new THREE.TextureLoader().load('models/env/terreno_ao.webp'); tAo.flipY = false; tAo.colorSpace = THREE.NoColorSpace;
   const AOB = { min: new THREE.Vector2(-128, -54), size: new THREE.Vector2(271, 108) };
@@ -184,21 +188,41 @@ export function makeGround(scene, T) {
   const tNight = new THREE.TextureLoader().load('models/env/terreno_notte.webp'); tNight.flipY = false; tNight.colorSpace = THREE.NoColorSpace;
   mat.onBeforeCompile = sh => {
     sh.uniforms.dirtMap = { value: dirt }; sh.uniforms.terrAo = { value: tAo }; sh.uniforms.uAoMin = { value: AOB.min }; sh.uniforms.uAoSize = { value: AOB.size }; sh.uniforms.terrNight = { value: tNight }; sh.uniforms.uNight = NIGHT_U; sh.uniforms.uNightMax = { value: NOTTE_MAX };
+    sh.uniforms.suoloMap = { value: TERR?.suolo ? tSuolo : null }; sh.uniforms.uSuolo = { value: SB }; sh.uniforms.mudMap = { value: mudA }; sh.uniforms.mudNMap = { value: mudN };
     sh.vertexShader = 'attribute vec3 splat;\nvarying vec3 vSplat;\nvarying vec2 vWXZ;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSplat = splat; vWXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
-    sh.fragmentShader = 'uniform sampler2D dirtMap, terrAo, terrNight;\nuniform float uNight, uNightMax;\nuniform vec2 uAoMin, uAoSize;\nvarying vec3 vSplat;\nvarying vec2 vWXZ;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+    sh.fragmentShader = 'uniform sampler2D dirtMap, terrAo, terrNight, suoloMap, mudMap, mudNMap;\nuniform vec4 uSuolo;\nfloat tHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat tNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(tHash(i), tHash(i+vec2(1,0)), f.x), mix(tHash(i+vec2(0,1)), tHash(i+vec2(1,1)), f.x), f.y); }\nuniform float uNight, uNightMax;\nuniform vec2 uAoMin, uAoSize;\nvarying vec3 vSplat;\nvarying vec2 vWXZ;\n' + sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       vec2 tuv = (vWXZ - uAoMin) / uAoSize; float tao = 1.0;
       if (tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0) tao = texture2D(terrAo, tuv).r;
       reflectedLight.indirectDiffuse *= tao; reflectedLight.directDiffuse *= mix(1.0, tao, .45);
       if (uNight > .001 && tuv.x > 0.0 && tuv.y > 0.0 && tuv.x < 1.0 && tuv.y < 1.0) { vec3 nl = texture2D(terrNight, tuv).rgb; reflectedLight.directDiffuse += diffuseColor.rgb * nl * nl * uNightMax * uNight * 1.8; }`).replace('#include <map_fragment>', `
-      vec3 sandC = texture2D(map, vMapUv).rgb;
+      vec2 suv = (vWXZ - uSuolo.xy) / uSuolo.zw; vec4 so = vec4(0.);
+      if (suv.x > 0. && suv.y > 0. && suv.x < 1. && suv.y < 1.) so = texture2D(suoloMap, suv);
+      float gClay = so.r, gPale = so.g, gTramp = so.b, gMud = so.a;
+      // contro la ripetizione: la sabbia e' presa due volte, ruotata e spostata, e mescolata da un rumore lento
+      float tn = smoothstep(.3, .7, tNoise(vWXZ * .085) * .7 + tNoise(vWXZ * .31) * .3);
+      vec2 uvB = mat2(.8, -.6, .6, .8) * vMapUv * 1.37 + vec2(.31, .67);
+      vec3 sandC = mix(texture2D(map, vMapUv).rgb, texture2D(map, uvB).rgb, tn);
+      // secondo livello da vicino: grana fine (stessa texture a 1/6 di scala), solo entro una quindicina di metri
+      float gNear = 1. - smoothstep(4., 15., length(vViewPosition));
+      vec3 sAvg = textureLod(map, vec2(.5), 12.).rgb, grain = texture2D(map, vMapUv * 6.3 + .17).rgb;
+      sandC *= mix(vec3(1.), clamp(grain / max(sAvg, vec3(.05)), .5, 1.6), .45 * gNear);
       vec3 dirtC = texture2D(dirtMap, vMapUv * .63).rgb;
+      vec3 mudT = texture2D(mudMap, vMapUv * .8 + .5).rgb;
       vec3 farC = texture2D(map, vMapUv * .07).rgb;
       sandC = mix(sandC, sandC * farC * 1.9, .35);
       vec3 grassC = mix(sandC, dirtC, .25) * vec3(.62, .8, .42);
       vec3 c = mix(sandC, mix(sandC, dirtC, .6) * 1.02, vSplat.r);
-      c = mix(c, grassC, vSplat.g);
-      c = mix(c, c * vec3(.62, .58, .54), vSplat.b);
-      diffuseColor.rgb *= c;`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .55, vSplat.b * .8);');
+      c = mix(c, mudT * vec3(1.05, .84, .66) * (.92 + .16 * tNoise(vWXZ * .7)), gClay * .8);    // argilla del limo, con le crepe
+      c = mix(c, c * vec3(1.12, 1.1, 1.05) + .025, gPale);                                    // sabbia chiara portata dal vento
+      c = mix(c, mix(c, dirtC * vec3(.95, .9, .85), .4) * .88, gTramp * .55);                 // terra battuta dove si cammina
+      c = mix(c, grassC, vSplat.g * (1. - gTramp * .6));
+      c = mix(c, c * vec3(.62, .58, .54), max(vSplat.b, gMud * .8));
+      c = mix(c, mudT * vec3(.42, .34, .27), gMud * .65);                                     // fango fresco
+      diffuseColor.rgb *= c;`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .55, vSplat.b * .8); roughnessFactor = mix(roughnessFactor, .32, gMud * .85);')
+      .replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;', `vec3 mapN = mix(texture2D(normalMap, vNormalMapUv).xyz, texture2D(normalMap, uvB).xyz, tn) * 2.0 - 1.0;
+      vec3 dN = texture2D(normalMap, vMapUv * 6.3 + .17).xyz * 2. - 1.; mapN.xy += dN.xy * .6 * gNear;
+      vec3 mN = texture2D(mudNMap, vMapUv * .8 + .5).xyz * 2. - 1.; mapN.xy = mix(mapN.xy, mN.xy * 1.2, gClay * .75);
+      mapN.xy *= 1. - gTramp * .45 - gMud * .35;`);
   };
   const m = new THREE.Mesh(g, mat); m.receiveShadow = true; scene.add(m);
   const fine = new THREE.Mesh(f, mat); fine.receiveShadow = true; scene.add(fine);
