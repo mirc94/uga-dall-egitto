@@ -6,6 +6,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 const mobile = matchMedia('(pointer:coarse)').matches || Math.min(screen.width, screen.height) < 700;
 
@@ -28,14 +29,53 @@ export function createPost(renderer, scene, camera, extra = []) {
   // bagliore solo sulle sorgenti molto luminose: fuoco, colonna, lampade, luna
   const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), .5, .55, 1.15);
   if (!window.__noBloom) composer.addPass(bloom);
+  const raggi = new RaggiPass(mobile ? .33 : .5, mobile ? 24 : 40); composer.addPass(raggi);
   composer.addPass(new OutputPass());
   for (const p of extra) composer.addPass(p);        // dopo il tone mapping: la tabella colore (js/grado.js)
   return {
     render() { composer.render(); },
+    raggi,
     setSize(w, h) { composer.setSize(w, h); composer.setPixelRatio(renderer.getPixelRatio()); if (ao) ao.setSize(w, h); bloom.setSize(w / 2, h / 2); },
     // la soglia tiene conto dell'esposizione, applicata solo alla fine: di giorno brillano solo sole e riflessi forti
     phase(night, inside) { const e = Math.max(.3, renderer.toneMappingExposure); bloom.strength = .06 + .32 * night + (inside ? .12 : 0); bloom.threshold = (night > .5 ? 2.4 : 4.5) / e; },
   };
+}
+
+/* ---------- raggi di luce dalla colonna di fuoco ----------
+   La luce forte dell'immagine viene trascinata verso un punto dello schermo (la colonna), a risoluzione ridotta:
+   le sagome davanti (persone, carri, tende) restano scure e tagliano i raggi. Poi si somma all'immagine. */
+const QV = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }';
+class RaggiPass extends Pass {
+  constructor(scale, n) {
+    super(); this.scale = scale; this.enabled = false; this.needsSwap = true;
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.blur = new FullScreenQuad(new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null }, uC: { value: new THREE.Vector2(.5, .5) }, uThr: { value: 1.5 } },
+      defines: { N: n }, vertexShader: QV, depthTest: false, depthWrite: false,
+      fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uC; uniform float uThr; varying vec2 vUv;
+        void main(){
+          float jit = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( .06711056, .00583715 ) ) ) );
+          vec2 st = ( uC - vUv ) / float( N ) * .92, uv = vUv + st * jit; vec3 acc = vec3( 0. ); float w = 1.;
+          for ( int i = 0; i < N; i++ ) {
+            vec3 c = texture2D( tDiffuse, uv ).rgb; float l = max( c.r, max( c.g, c.b ) );
+            acc += c * ( max( 0., l - uThr ) / max( l, 1e-3 ) ) * w; w *= .965; uv += st;
+          }
+          gl_FragColor = vec4( acc / float( N ), 1. );
+        }` }));
+    this.comp = new FullScreenQuad(new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null }, tR: { value: this.rt.texture }, uK: { value: 0 }, uCol: { value: new THREE.Color(1, .75, .45) } },
+      vertexShader: QV, depthTest: false, depthWrite: false,
+      fragmentShader: `uniform sampler2D tDiffuse, tR; uniform float uK; uniform vec3 uCol; varying vec2 vUv;
+        void main(){ vec4 c = texture2D( tDiffuse, vUv ); vec2 px = 1.5 / vec2( textureSize( tR, 0 ) );
+          vec3 r = texture2D( tR, vUv + vec2( px.x, px.y ) ).rgb + texture2D( tR, vUv + vec2( -px.x, px.y ) ).rgb + texture2D( tR, vUv + vec2( px.x, -px.y ) ).rgb + texture2D( tR, vUv - px ).rgb;
+          c.rgb += r * .25 * uCol * uK; gl_FragColor = c; }` }));
+  }
+  set(centerUv, k, thr) { this.blur.material.uniforms.uC.value.copy(centerUv); this.comp.material.uniforms.uK.value = k; this.blur.material.uniforms.uThr.value = thr; this.enabled = k > .002; }
+  setSize(w, h) { this.rt.setSize(Math.max(1, Math.round(w * this.scale)), Math.max(1, Math.round(h * this.scale))); }
+  render(renderer, writeBuffer, readBuffer) {
+    this.blur.material.uniforms.tDiffuse.value = readBuffer.texture; renderer.setRenderTarget(this.rt); this.blur.render(renderer);
+    this.comp.material.uniforms.tDiffuse.value = readBuffer.texture; renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.comp.render(renderer);
+  }
 }
 
 /* ---------- colonna di nuvola e di fuoco (Esodo 13:21, 22; 14:19, 20) ---------- */

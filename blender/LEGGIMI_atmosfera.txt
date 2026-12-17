@@ -1,0 +1,20 @@
+ATMOSFERA E PROFONDITA' (js/atmosfera.js)
+
+Nebbia
+  Foschia lontana + nebbia bassa che si addensa verso il suolo (densita' exp(-y/spessore) integrata lungo lo sguardo).
+  Valori per zona e ora nella tabella NEBBIA: [densita', spessore in m, scala della distanza della foschia].
+  Il Nilo al mattino (ramses_giorno), il mare all'alba (mare_alba). Confronto: aprire il gioco con ?nonebbia.
+
+Ombre a cascata
+  Due mappe d'ombra dalla stessa luce: vicina (fino a ~13 m, nitida) e lontana (fino a ~140 m, morbida), con
+  dissolvenza tra le due. Distanze in CASC_A / CASC_B. Sul telefono mappe da 1024 e la lontana si aggiorna a fotogrammi alterni.
+
+Ombre di contatto
+  Macchie morbide sotto piedi (dalle ossa foot.L / foot.R), persone, folla e animali; si schiariscono quando il piede
+  si alza e svaniscono oltre 30-55 m. Intensita': game.js, stepAtmo.
+
+Raggi di luce
+  Colonna di fuoco: passaggio a risoluzione ridotta in fx.js (RaggiPass), le sagome davanti tagliano i raggi.
+  Porte: volumi percorsi dallo shader (createShaft): la porta aperta della famiglia e le fessure dei battenti chiusi
+  delle case del villaggio, solo di notte con la lampada accesa. Le case del villaggio hanno ora il sangue su
+  architrave e stipiti dopo l'enigma 7 (Esodo 12:7, 22).

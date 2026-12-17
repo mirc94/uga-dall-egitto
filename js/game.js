@@ -11,6 +11,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { LUCE_CASA } from './luce_casa.js';
 import { loadLuce, setLuce, setRim, RIM, probeMaterial, makeAmbUniform, fillAmbUniform, sampleLuce3, zoneEnv, AMB3_VERTEX, AMB3_FRAGMENT_HEAD, AMB3_FRAGMENT, RIM_FRAGMENT } from './luce.js';
 import { createGrading, stepGrading } from './grado.js';
+import { stepNebbia, createCascades, createContatti, createShaft, SHAFT_TIME } from './atmosfera.js';
 
 /* =====================================================================
    UTILITÀ
@@ -305,10 +306,10 @@ const NIGHT = (() => {
 })();
 const hemi = new THREE.HemisphereLight('#cfe0ee', '#8a7354', .4); scene.add(hemi);
 const sun = new THREE.DirectionalLight('#fff1d6', 3);
-sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 500 });
-sun.shadow.camera.updateProjectionMatrix(); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+sun.castShadow = true;
 scene.add(sun, sun.target);
+// ombre a cascata (js/atmosfera.js): mappa nitida vicino al giocatore, mappa larga e morbida per il resto della zona
+const CASC = createCascades(scene, sun);
 
 /* fasi della luce: sole (elev/azim), luce principale, nebbia, esposizione.
    Di notte la luce viene dalla luna piena: la Pasqua era il 14° giorno del mese lunare (Esodo 12:6). */
@@ -329,7 +330,7 @@ function applyPhase(name, k) {
   SKY.set(L);
   L.dir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - L.lEl), THREE.MathUtils.degToRad(L.lAz));
   sun.color.copy(L.sun); hemi.color.copy(L.hs); hemi.groundColor.copy(L.hg);
-  scene.fog.color.copy(L.fog); scene.fog.near = L.near; scene.fog.far = L.far;
+  scene.fog.color.copy(L.fog);   // distanze e nebbia bassa: stepNebbia nel ciclo, per zona e ora
   SKY.stars.material.opacity = L.stars * .35; NIGHT.material.opacity = L.stars; NIGHT.visible = L.stars > .01; SKY.moon.material.opacity = L.moon;
   renderer.toneMappingExposure = L.exp; scene.environmentIntensity = L.env;
   if (!bakedAt || Math.abs(bakedAt.elev - L.elev) > 2.5 || Math.abs(bakedAt.azim - L.azim) > 8) { SKY.bake(); bakedAt = { elev: L.elev, azim: L.azim }; }
@@ -559,7 +560,7 @@ function plasterPatch(sh) {
 // la casa della famiglia (enigmi 7 e 8): modello Blender con luce precalcolata (blender/casa_israelita.py)
 const HOUSE = { x0: 14, x1: 22, z0: -3.2, z1: 3.2, dx0: 17.5, dx1: 18.5 };
 const doorPivot = new THREE.Group();
-const bloodMarks = [];
+const bloodMarks = [], DOOR_SHAFTS = [];
 let houseLamp, lampFlame;
 const LM = { night: { value: 0 }, gain: { value: 1 }, max: { value: new THREE.Vector2(LUCE_CASA.giorno * .9, LUCE_CASA.notte * 1.6) } };   // massimi da blender/lightmap_post.py
 {
@@ -625,6 +626,8 @@ const LM = { night: { value: 0 }, gain: { value: 1 }, max: { value: new THREE.Ve
     scene.add(md); }
   // fiamma della lucerna (la lucerna d'argilla e' nel modello)
   lampFlame = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: '#ffb35c', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); lampFlame.position.set(cx + .1, .52, -1.15); lampFlame.scale.set(.12, .2, 1); scene.add(lampFlame);
+  // fascio della lucerna che esce dalla porta aperta (riferimento: faccia esterna degli stipiti, z = 3,215)
+  { const f = createShaft({ open: [-.5, .5, .02, 1.88], lamp: [.1, .8, 4.37, .18], len: 5.5, k: 1 }); f.position.set(cx, 0, 3.215); f.userData.house = true; scene.add(f); DOOR_SHAFTS.push(f); }
   houseLamp = new THREE.PointLight('#ffb062', 0, 14, 1.5); houseLamp.position.set(cx + .1, .78, -1.15); houseLamp.castShadow = true; houseLamp.shadow.mapSize.set(512, 512); houseLamp.shadow.bias = -.002; scene.add(houseLamp);
   // catino con il sangue e mazzo d'issopo accanto alla porta (Esodo 12:22)
   const basin = cyl(.36, .27, .22, MAT.clay, dx1 + .85, .11, z1 + .55, 18); void basin;
@@ -709,9 +712,54 @@ const fires = [];
         set.levels.push(lv);
       });
       KIT_SETS.push(set);
+      if (name.startsWith('casa_')) kitDoors(root, mats);
     }
     placeKit();
   }).catch(e => console.error(e));
+}
+/* porte delle case del villaggio: sangue su architrave e stipiti (Esodo 12:7, 22) e, di notte, la luce della lampada
+   che filtra dalle fessure del battente chiuso. La porta si ritrova dalla striscia luminosa sotto il battente. */
+function bloodTex() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 256; const g = c.getContext('2d'); const r = rng(77);
+  g.fillStyle = 'rgba(255,255,255,0)'; g.fillRect(0, 0, 64, 256);
+  for (let i = 0; i < 26; i++) {   // colpi dell'issopo: macchie e colature verso il basso
+    const x = 10 + r() * 44, y = 8 + r() * 200, w = 8 + r() * 22, h = 14 + r() * 40;
+    g.fillStyle = `rgba(255,255,255,${.55 + r() * .45})`; g.beginPath(); g.ellipse(x, y, w / 2, h / 2, (r() - .5) * .6, 0, Math.PI * 2); g.fill();
+    if (r() < .5) g.fillRect(x - 1.5, y, 3, h * (1 + r() * 1.5));
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; return t;
+}
+function kitDoors(root, mats) {
+  const strip = []; root.updateMatrixWorld(true);
+  root.traverse(o => {
+    if (!o.isMesh || o.material.name !== 'finestra_luce') return;
+    const p = o.geometry.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld); if (v.y < .15) strip.push(v.clone()); }
+  });
+  if (!strip.length) return;
+  const xs = strip.map(v => v.x), dx = (Math.min(...xs) + Math.max(...xs)) / 2, dz = strip.reduce((a, v) => a + v.z, 0) / strip.length, sg = Math.sign(dz) || 1;
+  // battente nel piano dz; stipiti e architrave affacciati 0,33 m piu' in fuori (blender/kit_ambienti.py, door_frame)
+  const bg = [], quad = (x0, x1, y0, y1, z, v0, v1) => { const a = bg.length; bg.push([x0, y0, z, 0, v0], [x1, y0, z, 1, v0], [x1, y1, z, 1, v1], [x0, y1, z, 0, v1]); return a; };
+  const zo = dz + sg * .336;
+  for (const s2 of [-1, 1]) quad(dx + s2 * .57 - .065, dx + s2 * .57 + .065, .55, 1.82, zo, 0, .75);
+  quad(dx - .5, dx + .5, 1.93, 2.08, zo, .75, 1);
+  const pos = [], uv = [], idx = [], M = new THREE.Matrix4(), v = new THREE.Vector3();
+  for (const m of mats) {
+    const o = pos.length / 3;
+    for (const [x, y, z, u, w] of bg) { v.set(x, y, z).applyMatrix4(m); pos.push(v.x, v.y, v.z); uv.push(u, w); }
+    for (let q = 0; q < bg.length; q += 4) idx.push(o + q, o + q + 1, o + q + 2, o + q, o + q + 2, o + q + 3);
+  }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+  const bm = new THREE.Mesh(geo, Object.assign(MAT.blood.clone(), { alphaMap: bloodTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, side: sg > 0 ? THREE.FrontSide : THREE.BackSide }));
+  bm.receiveShadow = true; bm.visible = solvedHas(7); scene.add(bm); bloodMarks.push(bm);
+  // fessure: sotto e sopra il battente, tre tra le tavole; lampada a 2,2 m dentro casa, all'altezza di un tavolo
+  const lamp = [0, 1.0, 2.2, .22];
+  const cracks = [[[-.52, .52, .065, .085], 1.6, .6], [[-.5, .5, 1.815, 1.88], 2.6, .3], ...[1, 2, 3].map(k => [[-.55 + k * .275 - .006, -.55 + k * .275 + .006, .1, 1.78], 2.4, .9])];
+  for (const m of mats) {
+    const g = new THREE.Group(); g.matrixAutoUpdate = false;
+    g.matrix.copy(m).multiply(M.makeTranslation(dx, 0, dz)).multiply(M.makeRotationY(sg > 0 ? 0 : Math.PI)); scene.add(g);
+    for (const [open, len, k] of cracks) { const f = createShaft({ open, lamp, len, k }); g.add(f); DOOR_SHAFTS.push(f); }
+  }
 }
 // ogni casa del kit al livello giusto per la distanza dalla camera (tutto al livello 0 per l'esportazione della luce cotta)
 const KIT_SETS = [], KIT_LOD_D = [32, 75];
@@ -1745,6 +1793,51 @@ if (location.search.includes('esporta-luce')) {
 }
 
 let lastPhaseCheck = 0;
+/* ---------- atmosfera: raggi della colonna, fasci dalle porte, ombre di contatto ---------- */
+const CONTACT = createContatti(scene, heightAt);
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _uv = new THREE.Vector2(), _foot = [];
+function stepAtmo(t, dt) {
+  SHAFT_TIME.value = t;
+  // raggi dalla colonna di fuoco: centro sulla colonna, a mezza altezza; si spengono se la colonna esce dallo schermo
+  let rk = 0;
+  if (pillar.visible) {
+    const night = finale ? fireK : (phaseNow() === 'night' ? 1 : 0);
+    _v.copy(pillar.position).setY(pillar.position.y + 14).project(camera);
+    if (_v.z < 1) { const off = Math.max(Math.abs(_v.x), Math.abs(_v.y)); rk = night * (1 - THREE.MathUtils.smoothstep(off, 1.1, 1.9)); _uv.set(_v.x * .5 + .5, _v.y * .5 + .5); }
+  }
+  POST.raggi.set(_uv, rk * (finale ? .85 : .7), 1.8 / Math.max(.3, renderer.toneMappingExposure));
+  // fasci dalle porte: di notte (e al crepuscolo), con la lampada accesa, entro 70 m
+  const nk = THREE.MathUtils.clamp(LM.night.value * 1.2, 0, 1) * (finale ? 0 : 1);
+  for (const f of DOOR_SHAFTS) {
+    let k = nk;
+    if (f.userData.house) k = .3 * (solvedHas(7) ? 1 : 0) * Math.min(1, houseLamp.intensity / 22) * Math.max(nk, phaseNow() === 'dusk' ? .45 : 0);
+    else k *= solvedHas(7) || phaseNow() === 'night' ? 1 : .6;
+    if (k > .01) { f.getWorldPosition(_w); k *= 1 - THREE.MathUtils.smoothstep(_w.distanceTo(camera.position), 45, 70); }
+    f.visible = k > .01; f.material.uniforms.uK.value = k * f.userData.k * (.8 + .2 * Math.sin(t * 7.3 + f.id) * Math.sin(t * 3.1));
+  }
+  // ombre di contatto
+  CONTACT.begin(camera);
+  for (const p of people) {
+    if (!p.visible) continue;
+    const A = p.userData.anim, h = A ? A.h : 1.7, M = p.userData.model;
+    if (M && !p.userData.feet) { p.userData.feet = ['L', 'R'].map(sd => { let b = null; M.traverse(o => { if (!b && o.isBone && new RegExp('^foot[._]?' + sd + '$', 'i').test(o.name)) b = o; }); return b; }).filter(Boolean); }
+    p.getWorldPosition(_v);
+    CONTACT.add(_v.x, _v.z, .7 * h / 1.75, .7 * h / 1.75, p.rotation.y, .26);
+    for (const b of p.userData.feet || []) {
+      b.getWorldPosition(_w); _foot[0] = _w.x; _foot[1] = _w.y; _foot[2] = _w.z;
+      _w.set(0, 1, 0).transformDirection(b.matrixWorld); const yaw = Math.atan2(_w.x, _w.z), fl = .07 * h / 1.75;
+      CONTACT.add(_foot[0] + _w.x * fl, _foot[2] + _w.z * fl, .16 * h / 1.75, .3 * h / 1.75, yaw, .32, _foot[1] - .06 * h / 1.75);
+    }
+  }
+  if (crowdMeshes[0]?.visible) for (const a of crowd) CONTACT.add(a.x, a.z, .6 * a.sc, .64 * a.sc, 0, .4);
+  if (animals) for (const r of animals.recs) {
+    if (!r.mesh.visible) continue;
+    const bb = r.mesh.geometry.boundingBox, sx = (bb.max.x - bb.min.x) * r.scale, sz = (bb.max.z - bb.min.z) * r.scale;
+    const lift = r.jump > 0 ? Math.sin((1 - r.jump) * Math.PI) * .25 : 0;
+    CONTACT.add(r.x, r.z, sx * .95, sz * .85, r.yaw, .55, lift ? heightAt(r.x, r.z) + lift : null);
+  }
+  CONTACT.end();
+}
 function loop() {
   const dt = Math.min(clock.getDelta(), .05), t = clock.elapsedTime;
   shared.uTime.value = t;
@@ -1763,7 +1856,7 @@ function loop() {
   LM.night.value = THREE.MathUtils.clamp((.28 - L.hemiI) / .14, 0, 1);   // segue la transizione della luce della scena
   const LUCE = { sunColor: L.sun, sunI: L.sunI, night: LM.night.value, skyColor: L.hs, hemiI: L.hemiI, lampColor: houseLamp.color, lampI: houseLamp.intensity };
   setLuce(LUCE); setRim(L.dir, LM.night.value, 1 - .8 * insideK);   // dentro casa la luna non arriva
-  stepGrading(gradeKey(), dt);
+  stepGrading(gradeKey(), dt); stepNebbia(scene.fog, gradeKey(), L.near, L.far, dt, !stepNebbia.ok); stepNebbia.ok = true;
   if (performance.now() - (composeEnv.last || 0) > 500) {
     composeEnv.last = performance.now();
     if (composeEnv(envZone(), { ...LUCE, dim: 1 - .7 * insideK })) SKY.bake();
@@ -1775,8 +1868,8 @@ function loop() {
   houseLamp.castShadow = lampOn && Math.hypot(P.x - 18, P.z) < 20; lampFlame.visible = !!lampOn; lampFlame.scale.y = .2 + Math.sin(t * 13) * .02;
   for (const f of fires) { f.scale.set(.85 + Math.sin(t * 9 + f.position.x) * .08, 1.1 + Math.sin(t * 11 + f.position.z) * .15, 1); f.material.opacity = phaseNow() === 'day' ? .55 : 1; }
   const cx = finale ? 140 : running ? P.x : 0, cz = finale ? 0 : running ? P.z : 0;
-  sun.target.position.set(Math.round(cx / 4) * 4, 0, Math.round(cz / 4) * 4);
-  sun.position.copy(sun.target.position).addScaledVector(L.dir, 250);
+  void cx; void cz;
+  CASC.update(camera, L.dir);
   SKY.stars.position.copy(camera.position); NIGHT.position.copy(camera.position); updatePalmLOD(); SKY.moon.position.copy(camera.position).addScaledVector(moonDir, 2600);
   tickNile(t); SEA.tick(t, dt);
   SEA.water.material.uniforms.sunDirection.value.copy(L.dir);
@@ -1789,7 +1882,7 @@ function loop() {
   pillar.visible = !!showPillar;
   if (pillar.visible) {
     const night = finale ? fireK : (phaseNow() === 'night' ? 1 : 0);
-    const flick = PIL.update(t, night, sun.position.clone().normalize());
+    const flick = PIL.update(t, night, L.dir.clone());
     fireLight.intensity = 420 * (finale ? fireK : 0) * flick;
   }
   for (const s of stations) if (s.beam.visible) { s.beam.material.opacity = .18 + Math.sin(t * 3) * .08; s.spr.position.y = 2.45 + Math.sin(t * 2) * .08; }
@@ -1804,6 +1897,7 @@ function loop() {
   { const ph = finale ? 'night' : phaseNow(), dayK = ph === 'day' ? 1 : ph === 'night' ? 0 : .35;
     DUST.update(t, camera.position, finale ? 0 : dayK * (1 - insideK), 0);
     POST.phase(finale ? Math.max(fireK, .6) : 1 - dayK, insideK > .5); }
+  stepAtmo(t, dt);
   POST.render();
   requestAnimationFrame(loop);
 }
