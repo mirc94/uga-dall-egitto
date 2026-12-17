@@ -13,6 +13,20 @@ const KSKY = 5.2;            // il cielo del gioco: semisfera + luce diffusa del
 const AMB_GAIN = 1.45;       // schiarita delle ombre sui personaggi (come un pannello riflettente): si devono leggere anche in ombra
 const PANO_K = 1.8;          // le panoramiche nella mappa d'ambiente (taratura sulla luminosita' del cielo di prima)
 const SETS = LA.luci, NS = SETS.length;
+// luce di contorno della luna sui personaggi, di notte: si leggono le sagome senza schiarire la scena
+export const RIM = { color: { value: new THREE.Color(0, 0, 0) }, dir: { value: new THREE.Vector3(0, 1, 0) } };
+export function setRim(moonDir, night, k = 1) {
+  RIM.dir.value.copy(moonDir).normalize();
+  RIM.color.value.setRGB(.5, .66, 1.0).multiplyScalar(.55 * THREE.MathUtils.clamp(night, 0, 1) * k);
+}
+const RIM_GLSL = `
+  uniform vec3 uRimC; uniform vec3 uRimD;
+  vec3 rimLight(vec3 n, vec3 vpos, vec3 albedo) {
+    float fr = pow(1.0 - clamp(dot(n, normalize(vpos)), 0.0, 1.0), 3.0);
+    vec3 ld = normalize((viewMatrix * vec4(uRimD, 0.0)).xyz);
+    float side = clamp(dot(n, ld) * .6 + .55, 0.0, 1.0);   // piu' forte dal lato della luna, ma presente tutto intorno
+    return uRimC * fr * side * (.45 + .55 * albedo);
+  }`;
 const grids = LA.griglie.map(g => ({ ...g, data: SETS.map(() => new Float32Array(g.nx * g.nz * 18)) }));
 let ready = false;
 
@@ -98,8 +112,10 @@ export function probeMaterial(mat, uAmb) {
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
-    sh.uniforms.uAmb = uAmb; sh.uniforms.uAmbOn = uAmb.on;
-    sh.fragmentShader = 'uniform vec3 uAmb[6]; uniform float uAmbOn;\n' + AMB_GLSL + '\n' + sh.fragmentShader.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+    sh.uniforms.uAmb = uAmb; sh.uniforms.uAmbOn = uAmb.on; sh.uniforms.uRimC = RIM.color; sh.uniforms.uRimD = RIM.dir;
+    sh.fragmentShader = 'uniform vec3 uAmb[6]; uniform float uAmbOn;\n' + AMB_GLSL + RIM_GLSL + '\n' + sh.fragmentShader
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += rimLight(normal, vViewPosition, diffuseColor.rgb);')
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
       {
         vec3 nw = inverseTransformDirection(normal, viewMatrix);
         vec3 amb = ambCube(nw, uAmb[0], uAmb[1], uAmb[2], uAmb[3], uAmb[4], uAmb[5]);
@@ -128,7 +144,8 @@ export function sampleLuce3(x, z, out9) {
   return true;
 }
 export const AMB3_VERTEX = 'attribute vec3 aAmbU; attribute vec3 aAmbD; attribute vec3 aAmbS; varying vec3 vAmbU; varying vec3 vAmbD; varying vec3 vAmbS;';
-export const AMB3_FRAGMENT_HEAD = 'varying vec3 vAmbU; varying vec3 vAmbD; varying vec3 vAmbS;\n' + AMB_GLSL;
+export const AMB3_FRAGMENT_HEAD = 'varying vec3 vAmbU; varying vec3 vAmbD; varying vec3 vAmbS;\n' + AMB_GLSL + RIM_GLSL + '\n';
+export const RIM_FRAGMENT = 'totalEmissiveRadiance += rimLight(normal, vViewPosition, diffuseColor.rgb);';
 export const AMB3_FRAGMENT = `
       {
         vec3 nw = inverseTransformDirection(normal, viewMatrix);

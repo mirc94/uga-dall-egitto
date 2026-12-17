@@ -10,7 +10,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 const mobile = matchMedia('(pointer:coarse)').matches || Math.min(screen.width, screen.height) < 700;
 
 /* ---------- post-processing ---------- */
-export function createPost(renderer, scene, camera) {
+export function createPost(renderer, scene, camera, extra = []) {
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   // il disco del sole può superare i limiti dei numeri a mezza precisione: senza questo il bagliore annerisce lo schermo
@@ -29,6 +29,7 @@ export function createPost(renderer, scene, camera) {
   const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), .5, .55, 1.15);
   if (!window.__noBloom) composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  for (const p of extra) composer.addPass(p);        // dopo il tone mapping: la tabella colore (js/grado.js)
   return {
     render() { composer.render(); },
     setSize(w, h) { composer.setSize(w, h); composer.setPixelRatio(renderer.getPixelRatio()); if (ao) ao.setSize(w, h); bloom.setSize(w / 2, h / 2); },

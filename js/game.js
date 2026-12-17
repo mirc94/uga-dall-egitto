@@ -9,7 +9,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { LUCE_CASA } from './luce_casa.js';
-import { loadLuce, setLuce, probeMaterial, makeAmbUniform, fillAmbUniform, sampleLuce3, zoneEnv, AMB3_VERTEX, AMB3_FRAGMENT_HEAD, AMB3_FRAGMENT } from './luce.js';
+import { loadLuce, setLuce, setRim, RIM, probeMaterial, makeAmbUniform, fillAmbUniform, sampleLuce3, zoneEnv, AMB3_VERTEX, AMB3_FRAGMENT_HEAD, AMB3_FRAGMENT, RIM_FRAGMENT } from './luce.js';
+import { createGrading, stepGrading } from './grado.js';
 
 /* =====================================================================
    UTILITÀ
@@ -876,6 +877,7 @@ function bakeCrowdVAT(g, levels) {
 function vatMaterial(mat, tex, k, tint = false) {
   mat.onBeforeCompile = sh => {
     sh.uniforms.uVat = { value: tex }; sh.uniforms.uVatK = { value: k }; sh.uniforms.uVatT = shared.uTime;
+    if (tint) { sh.uniforms.uRimC = RIM.color; sh.uniforms.uRimD = RIM.dir; }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
       attribute float aVid; attribute vec3 aAnim; uniform highp sampler2D uVat; uniform float uVatK; uniform float uVatT;
       ${tint ? 'attribute float aMask; attribute vec4 aTint; varying float vMask; varying vec4 vTint;\n' + AMB3_VERTEX : ''}
@@ -893,6 +895,7 @@ function vatMaterial(mat, tex, k, tint = false) {
       transformed += vatOff();${tint ? ' vMask = aMask; vTint = aTint; vAmbU = aAmbU; vAmbD = aAmbD; vAmbS = aAmbS;' : ''}`);
     if (tint) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vMask; varying vec4 vTint;\n' + AMB3_FRAGMENT_HEAD)
       .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + AMB3_FRAGMENT)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + RIM_FRAGMENT)
       .replace('#include <map_fragment>', `#include <map_fragment>
       {
         // tintura della veste: tinta della persona sulle pieghe originali, solo dove la maschera dice stoffa
@@ -1260,6 +1263,15 @@ function endIntro() {
   $('hud').style.display = 'flex'; $('where').style.display = 'block'; $('pad').style.display = 'block'; $('cross').style.display = 'block';
 }
 // zona dell'immagine d'ambiente: dove sta la camera (nel finale la camera e' al mare); con le acque aperte, il passaggio
+// tabella colore: zona e fase (blender/color_grading.py)
+function gradeKey() {
+  if (finale) return finale.phase === 'dawn' ? 'mare_alba' : 'mare_notte';
+  const ph = phaseNow();
+  if (insideK > .5) return ph === 'day' ? 'casa_giorno' : 'casa_notte';
+  if (ph === 'dusk') return 'tramonto';
+  if (ph === 'night') return 'pasqua';
+  return envZone() + '_giorno';
+}
 function envZone() {
   const x = camera.position.x;
   if (finale && finale.t > 9 && x > 120) return 'mare';
@@ -1633,7 +1645,8 @@ function stepWind(dt) {
    CICLO
    ===================================================================== */
 function resize() { const w = innerWidth, hh = innerHeight; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); if (POST) POST.setSize(w, hh); }
-POST = createPost(renderer, scene, camera);
+const GRADE_PASS = createGrading(bgManager);
+POST = createPost(renderer, scene, camera, [GRADE_PASS]);
 addEventListener('resize', resize); resize();
 const clock = new THREE.Clock(); let nearCheckT = 0, saveT = 0, insideK = 0;
 camera.position.set(-60, 30, 70); camera.lookAt(0, 0, 0);
@@ -1749,7 +1762,8 @@ function loop() {
   houseLamp.intensity += ((lampOn ? 22 + Math.sin(t * 11) * 2 + Math.sin(t * 7.3) * 1.5 : 0) - houseLamp.intensity) * Math.min(1, dt * 6);
   LM.night.value = THREE.MathUtils.clamp((.28 - L.hemiI) / .14, 0, 1);   // segue la transizione della luce della scena
   const LUCE = { sunColor: L.sun, sunI: L.sunI, night: LM.night.value, skyColor: L.hs, hemiI: L.hemiI, lampColor: houseLamp.color, lampI: houseLamp.intensity };
-  setLuce(LUCE);
+  setLuce(LUCE); setRim(L.dir, LM.night.value, 1 - .8 * insideK);   // dentro casa la luna non arriva
+  stepGrading(gradeKey(), dt);
   if (performance.now() - (composeEnv.last || 0) > 500) {
     composeEnv.last = performance.now();
     if (composeEnv(envZone(), { ...LUCE, dim: 1 - .7 * insideK })) SKY.bake();

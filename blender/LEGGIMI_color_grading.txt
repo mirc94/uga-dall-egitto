@@ -1,0 +1,23 @@
+COLOR GRADING PER ZONA E PER ORA
+
+Cosa fa
+  Una tabella colore (LUT 32x32x32) per ogni zona e fase, applicata per ultima nel gioco (dopo il tone mapping).
+  Chiavi: ramses_giorno, gosen_giorno, succot_giorno, etham_giorno, piairot_giorno, casa_giorno, casa_notte,
+  tramonto, pasqua, mare_notte, mare_alba. Il gioco sceglie la chiave da zona/ora (gradeKey in js/game.js) e passa
+  dall'una all'altra con una dissolvenza di circa un secondo.
+
+Come modificarla
+  1. Ritocca le ricette in blender/color_grading.py (lift = ombre, gamma = toni medi, gain = luci, con il loro
+     colore; sat = saturazione; con = contrasto).
+  2. python3 color_grading.py  (oppure python3 esporta.py, voce color_grading)
+  3. Guarda blender/riferimenti/anteprima.jpg: prima e dopo su ogni render di riferimento.
+  Uscite: tex/grado.png (una striscia di 32 righe per chiave) e js/grado_lut.js.
+
+Render di riferimento
+  blender/riferimenti/<chiave>.jpg sono scatti del gioco SENZA grading: aprire il gioco con ?nogrado.
+  Vanno rifatti se cambiano luci o materiali, cosi' le ricette si giudicano sull'immagine vera.
+
+Luce di luna sui personaggi
+  Di notte personaggi e folla hanno un contorno azzurro (luce.js: RIM, setRim, rimLight): un fresnel piu' forte dal
+  lato della luna. Non schiarisce la scena, solo i bordi delle figure. Intensita': setRim in luce.js (0.85); dentro
+  casa si spegne quasi del tutto.
