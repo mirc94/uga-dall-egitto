@@ -521,7 +521,7 @@ export function makePalms(scene, T, spots) {
   const variants = [11, 23, 37, 51, 67].map(s => palmVariant(s, T));
   const r = rng(77), m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
   const buckets = variants.map(() => []), out = [];
-  spots.forEach(([x, z]) => buckets[Math.floor(r() * variants.length)].push([x, z, .85 + r() * .35, r() * Math.PI * 2]));
+  spots.forEach(([x, z, sOv]) => { const b = Math.floor(r() * variants.length), sc = .85 + r() * .35; buckets[b].push([x, z, sOv || sc, r() * Math.PI * 2]); });
   variants.forEach((v, i) => {
     const L = buckets[i]; if (!L.length) return;
     const tm = new THREE.InstancedMesh(v.trunk, trunkMat, L.length), cm = new THREE.InstancedMesh(v.crown, frondMat, L.length);

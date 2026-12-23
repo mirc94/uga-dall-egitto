@@ -1,0 +1,20 @@
+GUIDARE LO SGUARDO (js/guida.js, js/game.js, blender/kit_ambienti.py, blender/terreno.py)
+
+Punti di riferimento, uno per zona, visibili da lontano
+  Ràmses: aste con stendardi colorati davanti ai due piloni e sul tetto del portico del palazzo; le fiamme di stoffa
+  ondeggiano nel vento (shader). Gosen: il fumo del forno sopra la casa della famiglia e tre palme alte accanto, che si
+  vedono da tutto il villaggio e sopra il muro di Ràmses. Deserto: la colonna di nuvola e di fuoco (gia' presente).
+  Mare: gabbiani che girano sopra la riva. Tutto in un gruppo 'guida', fuori dagli oggetti fissi cotti (statico.glb).
+
+Codice di luce (game.js, BEACON_*, stepBeacons)
+  Caldo = qui si interagisce. L'enigma da fare ha una colonna di luce calda con pulviscolo, una luce vera che scalda
+  stele e suolo, l'anello acceso che pulsa; il suo numero si vede da lontano. Risolti: freddi (azzurro-grigio), numero
+  visibile fino a 20 m. Chiusi: scuri, numero solo entro 12 m (prima, nella foschia, sembravano bolle sospese).
+
+Composizione degli spazi
+  Kit: og_carro, og_carro_mattoni, og_carro_carico, og_muretto, og_muretto_rotto, og_muretto_pietra, og_roccia,
+  og_roccia_grande. Carri e muretti sono messi a mano lungo il cammino (QUINTE in game.js, con il loro ingombro):
+  quelli che toccherebbero il sentiero, un enigma o un altro oggetto vengono scartati (avviso in console).
+  terreno.py, sezione 7: dune oblique ai lati del sentiero da Succot a Piairot (fino a 3-4 m), corridoio libero di
+  circa 9 m, niente dune negli accampamenti e attorno agli enigmi; speroni di roccia sui fianchi (Geometry Nodes).
+  Nota: l'occlusione cotta del terreno (luce_cotta.py) non conosce ancora le dune; si rifa' con la voce 'statico'.

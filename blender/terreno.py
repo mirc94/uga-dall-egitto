@@ -218,6 +218,28 @@ DENS['impronte'] = at(TRAMP) * 1.2
 DENS['zoccoli'] = ((1 - sstep(1.5, 3.2, np.abs(Zg + np.sin(X * .05) * 1.2))) * sstep(-34, -20, X) * (X < 132) * 1.6
                    + (1 - sstep(2, 6, np.hypot(X - 2, Zg + 9))) * 3 + camps * .4)
 
+# ================================================================ 7. dune ai lati del cammino nel deserto
+# Da Succot a Piairot il sentiero corre in un corridoio libero; ai lati la sabbia sale in dune oblique (sopravento
+# dolce, sottovento ripido) fino a 3-4 m: fanno da quinte, chiudono lo sguardo ai lati e lo spingono avanti.
+CAMP_BOX = [(46, 66, 7, 28), (46, 66, -28, -7), (94, 126, 29, 40), (94, 126, -40, -29)]
+def dunes(Xg, Zg_):
+    zz = np.abs(Zg_ + np.sin(Xg * .05) * 1.2)
+    A = sstep(9, 20, zz) * sstep(40, 47, Xg) * (1 - sstep(123, 129, Xg)) * (1 - sstep(44, 50, zz))
+    for (xa, xb, za, zb) in CAMP_BOX: A *= 1 - bm(xa - 3, xb + 3, za - 3, zb + 3, 3, Xg, Zg_)
+    for (px, pz) in PUZ: A *= sstep(6, 10, np.hypot(Xg - px, Zg_ - pz))
+    A *= sstep(8, 14, np.hypot(Xg - 118, Zg_ + 12))          # dove sta la colonna di nuvola
+    ph = Xg * .055 + Zg_ * .022 + fbm_np(Xg / 30, Zg_ / 30, 7) * 1.2
+    r = ph - np.floor(ph)
+    prof = np.where(r < .72, sstep(0, .72, r) ** 1.3, 1 - sstep(.72, 1, r))
+    return A * (2.2 + 1.6 * (fbm_np(Xg / 18, Zg_ / 18, 8) + .5)) * prof
+DUNE = dunes(X, Zg); OFF += DUNE
+DUNE_S = dunes(SXg, SZg)
+SUOLO[..., 1] = np.maximum(SUOLO[..., 1], np.clip(DUNE_S / 3, 0, 1) * .8)      # creste di sabbia chiara
+SUOLO[..., 2] *= 1 - np.clip(DUNE_S / 1.5, 0, 1)                                  # nessun calpestio sulle dune
+# speroni di roccia sparsi sui fianchi delle dune (Geometry Nodes, come le piante)
+slope = sstep(.4, 1.5, DUNE) * (1 - sstep(2.6, 3.6, DUNE))
+DENS['og_roccia'] = slope * .7 * (X > 70); DENS['og_roccia_grande'] = slope * .6 * (X > 74) * (np.abs(Zg) > 18)   # Poisson: la distanza minima comanda, il fattore sfoltisce
+
 # ================================================================ mesh in Blender e Geometry Nodes
 H = BASE + OFF
 me = bpy.data.meshes.new('terreno')
@@ -262,6 +284,7 @@ SPEC = {'papiro': (.42, 1.6, 3), 'canne': (.32, 3.2, 5), 'orzo': (.36, 4.0, 7), 
         'og_paglia': (4.0, 1, 21), 'og_covoni': (2.5, 1, 22), 'og_cesta': (1.4, 1, 23), 'og_ceste': (3.0, 1, 24), 'og_giara_rotta': (2.5, 1, 25),
         'og_cocci': (1.5, 1, 26), 'og_stuoia': (2.4, 1, 27), 'og_stuoia_rotolo': (2.4, 1, 28), 'og_legna': (2.0, 1, 29), 'og_fascine': (1.8, 1, 30),
         # decal: macchie di fango, impronte sparse, zoccoli
+        'og_roccia': (6.5, 1, 34), 'og_roccia_grande': (9.0, 1, 35),
         'fango': (.35, 1, 31), 'impronte': (.45, 1, 32), 'zoccoli': (.3, 1, 33)}
 POINTS = {}
 for name, (dmin, dmax, seed) in SPEC.items():

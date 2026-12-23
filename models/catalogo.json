@@ -34,13 +34,13 @@
  },
  "kit_ambienti": {
   "sorgente": "blender/kit_ambienti.py",
-  "aggiornato": "2026-12-17 21:31",
+  "aggiornato": "2026-12-23 01:12",
   "file": "models/env/kit_ambienti.glb",
-  "kB": 1283,
-  "kB_grezzo": 2960,
+  "kB": 1634,
+  "kB_grezzo": 3728,
   "triangoli_per_lod": [
-   34614,
-   4915
+   41972,
+   6848
   ],
   "clip": {},
   "avvisi": [],

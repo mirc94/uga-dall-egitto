@@ -390,6 +390,59 @@ def straw_heap(P, c, r=.9, h=.35, seed=0):
         e = b + Vector((math.cos(a + rnd.uniform(-.8, .8)) * .25, math.sin(a + rnd.uniform(-.8, .8)) * .25, rnd.uniform(-.02, .06)))
         log(P, 'stuoia', b, e, .012, .006, seg=4, rings=1, wob=0, tex=.3, seed=k)
 
+# --------------------------------------------------------------- pezzi per comporre gli spazi (guidare lo sguardo)
+# carri a due ruote, muretti di mattoni crudi e di pietre a secco, speroni di roccia: danno quinte e scorci lungo il cammino
+def cart(P, load=None, seed=0):
+    """Carro egiziano a due ruote piene con il timone appoggiato a terra (Genesi 45:19). Il pianale e' a 0,75 m."""
+    rnd = random.Random(seed)
+    box(P, 'legno', (0, -.1, .76), (1.3, 2.0, .08))
+    for sx in (-1, 1): box(P, 'legno', (sx * .62, -.1, .97), (.05, 2.0, .34))
+    box(P, 'legno', (0, -1.08, .97), (1.3, .05, .34)); box(P, 'legno', (0, .88, .9), (1.3, .05, .2))
+    for sx in (-1, 1):
+        for y in (-.95, -.1, .75): box(P, 'legno', (sx * .62, y, 1.0), (.07, .07, .42))
+    to_x = lambda p, a, r, z: Vector((p.z, p.x, p.y))
+    prof = [(0, -.07), (.13, -.07), (.13, -.045), (.5, -.045), (.56, -.055), (.56, .055), (.5, .045), (.13, .045), (.13, .07), (0, .07)]
+    for sx in (-1, 1): lathe(P, 'legno', prof, (sx * .8, -.25, .56), seg=22, tex=.6, deform=to_x)
+    log(P, 'legno', (-.92, -.25, .56), (.92, -.25, .56), .045, .045, seg=8, rings=2, wob=0, tex=.5)
+    for sx in (-1, 1): log(P, 'legno', (sx * .32, .7, .74), (sx * .12, 3.3, .14), .055, .045, seg=7, rings=4, wob=.008, tex=.8, seed=sx + seed)
+    log(P, 'legno', (-.55, 3.15, .2), (.55, 3.15, .2), .05, .05, seg=7, rings=2, wob=.01, tex=.5)   # giogo
+    if load == 'mattoni':
+        for i in range(3):
+            for j in range(4):
+                for k in range(2): box(P, 'mattone', (-.34 + i * .34, -.85 + j * .5, .86 + k * .11), (.3, .44, .1))
+    elif load == 'masserizie':   # fagotti, giare e ceste: la partenza (Esodo 12:34, 38)
+        for k in range(5): rock(P, 'stuoia' if k % 2 else 'lana', (rnd.uniform(-.35, .35), -.85 + k * .38, 1.0), (.26, .2, .17), seed + k, sub=1)
+        jar(P, .3, .55, .9); jar(P, -.32, .5, .75)
+        for t in (-.3, .3): ring(P, 'corda', (0, t - .3, 1.12), (0, 1, 0), .62, r=.012, seg=14)
+def mud_wall(P, L=4.0, H=.95, broken=False, seed=0):
+    """Muretto di mattoni crudi intonacato di fango, con la cresta consumata."""
+    n = int(L / .4); rnd = random.Random(seed)
+    for i in range(n):
+        h = H * (1 - (.45 * max(0, (i - n * .55) / (n * .45)) if broken else 0)) * rnd.uniform(.95, 1.03)
+        cell_box(P, 'mattone' if (broken and i > n * .6) or rnd.random() < .2 else 'intonaco_fango', -L / 2 + i * .4, -L / 2 + (i + 1) * .4, -.22, .22, 0, h, d=.4)
+    if broken:
+        for k in range(6): box(P, 'mattone', (L / 2 - rnd.uniform(0, 1.2), rnd.uniform(.3, .7) * (1 if k % 2 else -1), .05), (.36, .18, .1))
+def stone_wall(P, L=4.0, H=.8, seed=0):
+    """Muretto di pietre a secco, come i recinti delle greggi."""
+    rnd = random.Random(seed); z = 0
+    for row in range(3):
+        x = -L / 2 + rnd.uniform(0, .25); top = H * (1 - .15 * row / 2)
+        while x < L / 2 - .2:
+            w = rnd.uniform(.35, .6); hh = (top / 3) * rnd.uniform(.55, .7)
+            rock(P, 'sasso', (x + w / 2, rnd.uniform(-.04, .04), z + hh), (w / 2, .24 - row * .03, hh), seed * 31 + row * 7 + int(x * 10), sub=2); x += w * .92
+        z += top / 3
+def outcrop(P, seed=0, s=1.0):
+    """Sperone di roccia del deserto: tre o quattro blocchi stratificati e massi caduti."""
+    rnd = random.Random(seed)
+    # blocchi a strati, sfaccettati (poche suddivisioni) e schiacciati: arenaria spaccata, non ciottoli lisci
+    for k in range(rnd.randint(4, 5)):
+        c = (rnd.uniform(-1.3, 1.3) * s, rnd.uniform(-.9, .9) * s, (-.1 + k * .42) * s)
+        sz = (rnd.uniform(1.1, 1.9) * s * (1 - .12 * k), rnd.uniform(.8, 1.3) * s * (1 - .12 * k), rnd.uniform(.38, .55) * s)
+        rock(P, 'sasso', c, sz, seed * 13 + k, sub=1)
+    for k in range(6):
+        a = rnd.uniform(0, 6.28); d = rnd.uniform(1.8, 2.8) * s
+        rock(P, 'sasso', (math.cos(a) * d, math.sin(a) * d, .1 * s), (rnd.uniform(.2, .45) * s,) * 2 + (rnd.uniform(.15, .3) * s,), seed * 7 + k, sub=1)
+
 OG = {}
 P = Part(); basket(P, (0, 0, 0), seed=1); OG['og_cesta'] = P
 P = Part(); basket(P, (-.25, 0, 0), r=.2, h=.26, seed=3); basket(P, (.22, .12, 0), r=.3, h=.14, seed=6); basket(P, (.05, -.32, 0), r=.17, h=.34, seed=4, lid=True); OG['og_ceste'] = P
@@ -403,6 +456,14 @@ P = Part(); firewood(P, (0, 0, 0), seed=4); OG['og_legna'] = P
 P = Part(); faggot(P, (0, 0, 0), seed=7); faggot(P, (.05, .32, 0), rot=.2, seed=17); OG['og_fascine'] = P
 P = Part(); straw_heap(P, (0, 0, 0), seed=5); OG['og_paglia'] = P
 P = Part(); straw_bundles(P, (0, 0, 0), n=2, seed=9); OG['og_covoni'] = P
+P = Part(); cart(P, seed=1); OG['og_carro'] = P
+P = Part(); cart(P, 'mattoni', seed=2); OG['og_carro_mattoni'] = P
+P = Part(); cart(P, 'masserizie', seed=3); OG['og_carro_carico'] = P
+P = Part(); mud_wall(P, seed=4); OG['og_muretto'] = P
+P = Part(); mud_wall(P, broken=True, seed=5); OG['og_muretto_rotto'] = P
+P = Part(); stone_wall(P, seed=6); OG['og_muretto_pietra'] = P
+P = Part(); outcrop(P, seed=7); OG['og_roccia'] = P
+P = Part(); outcrop(P, seed=11, s=1.4); OG['og_roccia_grande'] = P
 for n, P in OG.items():
     variant(n, [P], (.8, .8))
 

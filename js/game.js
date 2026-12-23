@@ -12,6 +12,7 @@ import { LUCE_CASA } from './luce_casa.js';
 import { loadLuce, setLuce, setRim, RIM, probeMaterial, makeAmbUniform, fillAmbUniform, sampleLuce3, zoneEnv, AMB3_VERTEX, AMB3_FRAGMENT_HEAD, AMB3_FRAGMENT, RIM_FRAGMENT } from './luce.js';
 import { createGrading, stepGrading } from './grado.js';
 import { createSuolo } from './suolo.js';
+import { createGuida } from './guida.js';
 import { stepNebbia, createCascades, createContatti, createShaft, SHAFT_TIME } from './atmosfera.js';
 
 /* =====================================================================
@@ -397,6 +398,8 @@ const PUZ_NEAR = (x, z, d) => PUZZLES.some(p => Math.hypot(p.at.x - x, p.at.z - 
   for (const [x, z] of [[-102, 22], [-112, -21], [-70, 34], [44, 30], [46, -36], [-24, -6], [34, 4.5], [-112, 28], [-86, 38]]) palmsList.push([x, z]);
   // poche palme anche verso il deserto (oasi)
   for (const [x, z] of [[66, 36], [70, -38], [90, 38]]) palmsList.push([x, z]);
+  // tre palme alte accanto alla casa della famiglia: si vedono da tutto il villaggio, anche sopra il muro di Ràmses
+  for (const [x, z, sc] of [[12.6, -4.4, 1.55], [13.1, 5.0, 1.35], [23.7, -4.3, 1.7]]) palmsList.push([x, z, sc]);
   const HOUSE_FREE = (x, z) => !(x > -112 && x < -92 && z > 30) && !(x > -49 && x < -31 && z > 25) && !(x > -112 && x < -92 && z > -22 && z < -4);
   for (let i = palmsList.length - 1; i >= 0; i--) if (!HOUSE_FREE(...palmsList[i])) palmsList.splice(i, 1);
   PALM_PROC = makePalms(scene, T, palmsList); PALM_SPOTS = palmsList;
@@ -675,7 +678,24 @@ const fires = [];
   KIT_PLACE.push(['cantiere_magazzino', -72, 36, Math.PI]); col(-78, -66, 31.5, 40.5);   // citta'-deposito in costruzione (Esodo 1:11)
   // oggetti sparsi del kit (ceste, stuoie, giare rotte, legna, paglia) nei punti dei Geometry Nodes di blender/terreno.py;
   // si scartano quelli che cadrebbero dentro case, tende, fuochi e muri. Sotto ognuno, una macchia d'ombra sul terreno.
-  const OG_R = { og_paglia: 1.0, og_covoni: .8, og_cesta: .3, og_ceste: .55, og_giara_rotta: .4, og_cocci: .45, og_stuoia: .85, og_stuoia_rotolo: .65, og_legna: .55, og_fascine: .65 };
+  // quinte lungo il cammino: carri, muretti, recinti di pietra. Ognuno con il suo ingombro; si scartano quelli che
+  // toccherebbero il sentiero, un enigma o un altro oggetto.
+  const QUINTE = [
+    ['og_carro_mattoni', -63.5, 8.6, .35], ['og_carro', -104, -6.4, -.3], ['og_carro_mattoni', -47, 9.5, 2.75],
+    ['og_muretto', -52.5, 5.7, 0], ['og_muretto', -48.4, 5.9, .05], ['og_muretto_rotto', -43, -5.7, .08], ['og_muretto', -38.8, -5.9, -.04],
+    ['og_muretto_rotto', -112, 6.2, -.06], ['og_muretto', -86, -6.3, .03],
+    ['og_carro_carico', 9.5, 7.2, 1.9], ['og_carro_carico', 44.5, 5.8, .15], ['og_carro_carico', 67, -5.9, 2.95],
+    ['og_muretto_pietra', 52, -5.8, .04], ['og_muretto_pietra', 56.1, -5.95, -.05], ['og_muretto_pietra', 60.2, -5.7, .08],
+    ['og_carro_carico', 104.5, 6.4, .3], ['og_carro_carico', 114.5, -6.6, 2.9], ['og_muretto_pietra', 100, 5.9, -.03], ['og_muretto_pietra', 120.5, -6.1, .05],
+  ];
+  const HALF = { og_carro: [.8, 2.0], og_carro_mattoni: [.8, 2.0], og_carro_carico: [.8, 2.0], og_muretto: [2.05, .3], og_muretto_rotto: [2.05, .45], og_muretto_pietra: [2.05, .35] };
+  for (const [name, x, z, ry] of QUINTE) {
+    const [hx, hz] = HALF[name], c = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry)), ex = hx * c + hz * sn, ez = hx * sn + hz * c;
+    const pz = -Math.sin(x * .05) * 1.2;
+    if (Math.abs(z - pz) - ez < 2.4 || PUZ_NEAR(x, z, 4.5) || COL.some(b => x + ex > b.x0 - .2 && x - ex < b.x1 + .2 && z + ez > b.z0 - .2 && z - ez < b.z1 + .2)) { console.warn('quinta scartata', name, x, z); continue; }
+    KIT_PLACE.push([name, x, z, ry, 1]); col(x - ex, x + ex, z - ez, z + ez); OG_SHADOWS.push([x, z, Math.max(ex, ez) * .9, .45]);
+  }
+  const OG_R = { og_roccia: 2.6, og_roccia_grande: 3.6, og_paglia: 1.0, og_covoni: .8, og_cesta: .3, og_ceste: .55, og_giara_rotta: .4, og_cocci: .45, og_stuoia: .85, og_stuoia_rotolo: .65, og_legna: .55, og_fascine: .65 };
   for (const [name, a] of Object.entries(TERR?.piante || {})) {
     if (!name.startsWith('og_')) continue;
     for (let i = 0; i < a.length; i += 4) {
@@ -683,6 +703,7 @@ const fires = [];
       if (COL.some(b => x > b.x0 - r - .3 && x < b.x1 + r + .3 && z > b.z0 - r - .3 && z < b.z1 + r + .3)) continue;
       const s = .85 + (a[i + 3] - .75) / .55 * .3;
       KIT_PLACE.push([name, x, z, a[i + 2], s]); OG_SHADOWS.push([x, z, r * s * 1.15, name === 'og_cocci' ? .25 : .55]);
+      if (name.startsWith('og_roccia')) { const rr = r * s * .7; col(x - rr, x + rr, z - rr, z + rr); }
     }
   }
   const ao = T('models/env/kit_ambienti_ao.webp'); ao.flipY = false; ao.colorSpace = THREE.NoColorSpace; ao.channel = 1; ao.wrapS = ao.wrapT = THREE.ClampToEdgeWrapping;
@@ -1197,6 +1218,40 @@ for (const [t, x, y, z, s] of [['Ràmses', -73, 19, 47, 1.4], ['Il Nilo', -80, 3
    POSTAZIONI DEGLI ENIGMI
    ===================================================================== */
 const stations = [];
+/* codice di luce: caldo = qui si interagisce. L'enigma da fare ha una colonna di luce calda con pulviscolo, una luce
+   vera che scalda la stele e il suolo, e l'anello acceso; quelli risolti diventano freddi e spenti; quelli ancora chiusi
+   restano scuri e si vedono solo da vicino (da lontano, nella foschia, sembravano bolle sospese). */
+const BEACON_GEO = (() => { const g = new THREE.CylinderGeometry(.5, .85, 7.5, 28, 6, true); g.translate(0, 3.75, 0); return g; })();
+const BEACON_MAT = new THREE.ShaderMaterial({
+  uniforms: { uT: { value: 0 }, uK: { value: 1 }, uC: { value: new THREE.Color('#ffc477') } },
+  vertexShader: `varying vec3 vN; varying vec3 vV; varying float vH; varying vec3 vW;
+    void main(){ vec4 w = modelMatrix * vec4( position, 1. ); vW = w.xyz; vH = position.y / 7.5; vN = normalize( mat3( modelMatrix ) * normal ); vV = normalize( cameraPosition - w.xyz ); gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: `uniform float uT, uK; uniform vec3 uC; varying vec3 vN; varying vec3 vV; varying float vH; varying vec3 vW;
+    void main(){
+      float edge = pow( abs( dot( normalize( vN ), normalize( vV ) ) ), 1.6 );               // morbida ai bordi
+      float fade = smoothstep( 0., .08, vH ) * pow( 1. - vH, 1.8 );                         // nasce dal suolo, svanisce in alto
+      float dust = .75 + .25 * sin( vW.y * 3.1 - uT * 1.3 + vW.x * 5. ) * sin( vW.y * 1.7 + uT * .8 + vW.z * 4. );
+      float far = .5 + .5 * smoothstep( 12., 45., distance( vW, cameraPosition ) );          // da lontano un po' piu' forte: si vede la meta
+      gl_FragColor = vec4( uC * edge * fade * dust * uK * far * .55, 1. );
+    }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+});
+const BEACON_LIGHT = new THREE.PointLight('#ffb866', 0, 7, 1.6); BEACON_LIGHT.castShadow = false; scene.add(BEACON_LIGHT);
+const MOTES = (() => {
+  const n = 46, pos = new Float32Array(n * 3), ph = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * .75; pos.set([Math.cos(a) * r, 0, Math.sin(a) * r], i * 3); ph[i] = Math.random(); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aPh', new THREE.BufferAttribute(ph, 1));
+  const m = new THREE.ShaderMaterial({
+    uniforms: { uT: BEACON_MAT.uniforms.uT, uK: BEACON_MAT.uniforms.uK, uC: BEACON_MAT.uniforms.uC },
+    vertexShader: `attribute float aPh; uniform float uT; varying float vA;
+      void main(){ float u = fract( aPh + uT * .06 ); vec3 p = position; p.y = .2 + u * 4.2; p.x += sin( uT * .7 + aPh * 30. ) * .12; p.z += cos( uT * .6 + aPh * 20. ) * .12;
+        vA = smoothstep( 0., .15, u ) * ( 1. - u ); vec4 mv = modelViewMatrix * vec4( p, 1. ); gl_PointSize = clamp( 46. / -mv.z, 1., 6. ); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uK; uniform vec3 uC; varying float vA;
+      void main(){ float d = length( gl_PointCoord - .5 ); gl_FragColor = vec4( uC * ( 1. - smoothstep( .1, .5, d ) ) * vA * uK * 1.6, 1. ); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const p = new THREE.Points(g, m); p.frustumCulled = false; p.visible = false; scene.add(p); return p;
+})();
 function numSprite(text, color) {
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
   g.fillStyle = 'rgba(23,17,11,.9)'; g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2); g.fill();
@@ -1207,8 +1262,8 @@ function numSprite(text, color) {
 for (const p of PUZZLES) {
   const g = new THREE.Group(); g.position.set(p.at.x, heightAt(p.at.x, p.at.z), p.at.z);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1.0, .06, 8, 40), new THREE.MeshBasicMaterial({ color: '#D8B25C' })); ring.rotation.x = Math.PI / 2; ring.position.y = .05; g.add(ring);
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(.6, .8, 3.2, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#F3DA9A', transparent: true, opacity: .25, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })); beam.position.y = 1.6; g.add(beam);
-  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: numSprite(String(p.n), '#D8B25C'), transparent: true })); spr.scale.set(.85, .85, 1); spr.position.y = 2.45; g.add(spr);
+  const beam = new THREE.Mesh(BEACON_GEO, BEACON_MAT); beam.position.y = 0; beam.visible = false; beam.renderOrder = 3; g.add(beam);
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: numSprite(String(p.n), '#D8B25C'), transparent: true, depthWrite: false })); spr.renderOrder = 4; spr.scale.set(.85, .85, 1); spr.position.y = 2.45; g.add(spr);
   const hit = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 3, 8), new THREE.MeshBasicMaterial({ visible: false })); hit.position.y = 1.5; g.add(hit);
   scene.add(g);
   const s = { p, g, ring, beam, spr, hit, state: '' }; hit.userData.station = s; stations.push(s);
@@ -1232,14 +1287,32 @@ function refreshStations() {
   for (const s of stations) {
     const st = solvedHas(s.p.n) ? 'done' : s.p.n === nx ? 'open' : 'locked';
     if (st === s.state) continue; s.state = st;
-    const colr = st === 'done' ? '#D8B25C' : st === 'open' ? '#E9C978' : '#8A7A5E';
+    const colr = st === 'done' ? '#9FB4C8' : st === 'open' ? '#F2CF83' : '#8A7A5E';
     s.spr.material.map = numSprite(st === 'done' ? '✓' : String(s.p.n), colr); s.spr.material.needsUpdate = true;
-    s.ring.material.color.set(st === 'locked' ? '#6B5843' : '#D8B25C');
+    s.ring.material.color.set(st === 'locked' ? '#5E4E3C' : st === 'done' ? '#7F93A6' : '#FFD58A');
+    s.ring.material.transparent = st !== 'open'; s.ring.material.opacity = st === 'done' ? .45 : st === 'locked' ? .6 : 1; s.ring.material.needsUpdate = true;
     s.beam.visible = st === 'open';
-    s.spr.material.opacity = st === 'locked' ? .55 : 1;
   }
   $('count').textContent = `${state.solved.length} / 12`;
   bloodMarks.forEach(m => m.visible = solvedHas(7));
+}
+function stepBeacons(t, dt) {
+  BEACON_MAT.uniforms.uT.value = t;
+  const night = LM.night.value; let open = null;
+  for (const s of stations) {
+    const d = Math.hypot(s.g.position.x - camera.position.x, s.g.position.z - camera.position.z);
+    if (s.state === 'open') open = s;
+    // il numero: quello da fare si vede sempre, i risolti fino a 20 m, i chiusi solo da vicino
+    const vis = s.state === 'open' ? 1 : 1 - THREE.MathUtils.smoothstep(d, s.state === 'done' ? 14 : 7, s.state === 'done' ? 20 : 12);
+    s.spr.visible = vis > .01; s.spr.material.opacity = vis * (s.state === 'locked' ? .6 : 1);
+    s.spr.position.y = 2.45 + (s.state === 'open' ? Math.sin(t * 2) * .08 : 0);
+    if (s.state === 'open') { const k = 1 + .06 * Math.sin(t * 2.4); s.ring.scale.set(k, k, 1); }
+  }
+  const k = open && !finale ? 1 : 0;
+  BEACON_MAT.uniforms.uK.value = (.8 + .5 * night) * (.9 + .1 * Math.sin(t * 1.7));
+  BEACON_LIGHT.intensity = k * (5 + 9 * night) * (.92 + .08 * Math.sin(t * 5.3) * Math.sin(t * 2.1));
+  MOTES.visible = !!k;
+  if (open) { const p = open.g.position; BEACON_LIGHT.position.set(p.x, p.y + 1.8, p.z); MOTES.position.copy(p); }
 }
 function phaseNow() {
   if (finale) return finale.phase;
@@ -1810,10 +1883,11 @@ if (location.search.includes('esporta-luce')) {
 let lastPhaseCheck = 0;
 /* ---------- atmosfera: raggi della colonna, fasci dalle porte, ombre di contatto ---------- */
 const CONTACT = createContatti(scene, heightAt);
+const GUIDA = createGuida(scene, { heightAt, woodMat: MAT.wood.clone() });
 const SUOLO = createSuolo(scene, TERR, heightAt, OG_SHADOWS);
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _uv = new THREE.Vector2(), _foot = [];
 function stepAtmo(t, dt) {
-  SHAFT_TIME.value = t;
+  SHAFT_TIME.value = t; GUIDA.update(t, { night: LM.night.value }); stepBeacons(t, dt);
   // raggi dalla colonna di fuoco: centro sulla colonna, a mezza altezza; si spengono se la colonna esce dallo schermo
   let rk = 0;
   if (pillar.visible) {
@@ -1901,7 +1975,6 @@ function loop() {
     const flick = PIL.update(t, night, L.dir.clone());
     fireLight.intensity = 420 * (finale ? fireK : 0) * flick;
   }
-  for (const s of stations) if (s.beam.visible) { s.beam.material.opacity = .18 + Math.sin(t * 3) * .08; s.spr.position.y = 2.45 + Math.sin(t * 2) * .08; }
   animatePeople(people, t); stepPeople(dt);
   if (padre.userData.anim) playAnim(padre, phaseNow() === 'day' ? 'agnello' : 'respiro', .8);   // di giorno tiene l'agnello scelto; la sera, il bastone in mano (Esodo 12:3, 11)
   if (animals && !finale) penWander(animals, dt, t);
